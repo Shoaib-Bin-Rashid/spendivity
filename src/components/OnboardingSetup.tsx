@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { OAuthProvider } from '@/data/oauth';
+const isAppleAuthEnabled = process.env.EXPO_PUBLIC_ENABLE_APPLE_AUTH === 'true';
 import { addDaysToIsoDate, toLocalIsoDate, parseAmountToMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
@@ -177,19 +178,21 @@ export function OnboardingSetup() {
         </Text>
       </Pressable>
 
-      <Pressable
-        onPress={() => void handleOAuth('apple')}
-        disabled={submitting}
-        style={[
-          styles.oauthBtn,
-          { backgroundColor: theme.surfaceElevated, borderColor: theme.border, opacity: submitting ? 0.6 : 1 },
-        ]}
-      >
-        <Ionicons name="logo-apple" size={19} color={theme.textPrimary} />
-        <Text style={[styles.oauthBtnText, { color: theme.textPrimary }]}>
-          Continue with Apple
-        </Text>
-      </Pressable>
+      {isAppleAuthEnabled ? (
+        <Pressable
+          onPress={() => void handleOAuth('apple')}
+          disabled={submitting}
+          style={[
+            styles.oauthBtn,
+            { backgroundColor: theme.surfaceElevated, borderColor: theme.border, opacity: submitting ? 0.6 : 1 },
+          ]}
+        >
+          <Ionicons name="logo-apple" size={19} color={theme.textPrimary} />
+          <Text style={[styles.oauthBtnText, { color: theme.textPrimary }]}>
+            Continue with Apple
+          </Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         onPress={() => setShowEmailForm((v) => !v)}

@@ -7,6 +7,7 @@ import {GuestImport} from '@/components/GuestImport';
 import {localDay,dayInZone,instantInZone} from '@/domain/calendar';
 import { SyncConflictReview } from '@/store/SyncConflictReview';
 import { getSyncMeta,importGuest,rollbackRestore } from '@/data/sqlite';
+const isAppleAuthEnabled = process.env.EXPO_PUBLIC_ENABLE_APPLE_AUTH === 'true';
 import { exportLedger, readLedger, previewCsv } from '@/domain/reportsBackup';
 import { computeUnderBudgetStreak } from '@/domain/habits';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -1389,22 +1390,24 @@ export default function AnalyticsScreen() {
                     >
                       <Ionicons name="logo-google" size={16} color={theme.textPrimary} />
                       <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
-                        Google
+                        {isAppleAuthEnabled ? 'Google' : 'Continue with Google'}
                       </Text>
                     </Pressable>
-                    <Pressable
-                      onPress={() => void handleOAuthSignIn('apple')}
-                      disabled={authLoading}
-                      style={[
-                        styles.oauthSmallBtn,
-                        { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-                      ]}
-                    >
-                      <Ionicons name="logo-apple" size={17} color={theme.textPrimary} />
-                      <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
-                        Apple
-                      </Text>
-                    </Pressable>
+                    {isAppleAuthEnabled ? (
+                      <Pressable
+                        onPress={() => void handleOAuthSignIn('apple')}
+                        disabled={authLoading}
+                        style={[
+                          styles.oauthSmallBtn,
+                          { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                        ]}
+                      >
+                        <Ionicons name="logo-apple" size={17} color={theme.textPrimary} />
+                        <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                          Apple
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                   <TextInput
                     value={email}
