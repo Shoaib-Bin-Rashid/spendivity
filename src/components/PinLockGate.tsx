@@ -35,17 +35,20 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
   } = usePreferences();
   const [checked, setChecked] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [isActive, setIsActive] = useState(() => AppState.currentState === 'active');
   const [inactiveCover, setInactiveCover] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [lockout, setLockout] = useState<PinLockoutState>(INITIAL_LOCKOUT_STATE);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [bioReady, setBioReady] = useState(false);
+  const [bioTriggerCount, setBioTriggerCount] = useState(0);
 
   const [retry, refresh] = useState(0);
   const [unavailable, fail] = useState(false);
   const verifying = useRef(false);
   const bioPrompting = useRef(false);
+  const autoPromptedForLockRef = useRef(false);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -67,7 +70,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [locked, biometricUnlock]);
+  }, [locked, biometricUnlock, isActive]);
 
   useEffect(() => {
     let mounted = true;
@@ -77,6 +80,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       fail(false);
       setPin('');
       setError(null);
+      autoPromptedForLockRef.current = false;
       void Promise.all([hasStoredPin(), readPinLockout()])
         .then(([enabled, persistedLockout]) => {
           if (mounted && current === generation.current) {
@@ -92,15 +96,24 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     }
     check(true);
     const sub = AppState.addEventListener('change', (state) => {
-      // Ignore AppState churn triggered by Android/iOS system BiometricPrompt overlay
-      if (bioPrompting.current) return;
+      // Ignore transient AppState churn while native BiometricPrompt is open
+      if (bioPrompting.current) {
+        if (state === 'active') setIsActive(true);
+        return;
+      }
       if (state === 'inactive') {
+        setIsActive(false);
         setInactiveCover(true);
       } else if (state === 'background') {
+        setIsActive(false);
         setInactiveCover(false);
+        bioPrompting.current = false;
         check(false);
       } else if (state === 'active') {
+        setIsActive(true);
         setInactiveCover(false);
+        autoPromptedForLockRef.current = false;
+        setBioTriggerCount((c) => c + 1);
       }
     });
     return () => {
@@ -118,46 +131,71 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [remainingLockSec]);
 
-  const promptBiometric = useCallback(async () => {
-    if (Platform.OS === 'web' || !bioReady || !biometricUnlock || bioPrompting.current) return;
-    if (getRemainingLockoutSeconds(lockout, Date.now()) > 0) return;
-    bioPrompting.current = true;
-    try {
-      const res = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock Spendly',
-        cancelLabel: 'Use PIN',
-        fallbackLabel: 'Use PIN',
-        // Android optical in-display sensors (e.g. Vivo) are often Class 2 ('weak')
-        biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
-        disableDeviceFallback: Platform.OS === 'ios',
-      });
-      if (res.success) {
-        await clearPinLockout();
-        setLockout(INITIAL_LOCKOUT_STATE);
-        setPin('');
-        setError(null);
-        setLocked(false);
-      } else if (res.error && res.error !== 'user_cancel' && res.error !== 'system_cancel') {
-        setError('Use your 4-digit PIN to unlock');
-      }
-    } catch {
-      setError('Use your 4-digit PIN to unlock');
-    } finally {
-      setTimeout(() => {
-        bioPrompting.current = false;
-      }, 350);
-    }
-  }, [bioReady, biometricUnlock, lockout]);
+  const promptBiometric = useCallback(
+    async (manual: boolean) => {
+      if (Platform.OS === 'web' || !biometricUnlock) return;
+      if (getRemainingLockoutSeconds(lockout, Date.now()) > 0) return;
+      if (!manual && (bioPrompting.current || AppState.currentState !== 'active')) return;
 
+      // On manual tap, cancel any stale biometric session so the button ALWAYS works
+      if (manual && bioPrompting.current) {
+        await LocalAuthentication.cancelAuthenticate().catch(() => undefined);
+        bioPrompting.current = false;
+      }
+
+      bioPrompting.current = true;
+      setError(null);
+      try {
+        const res = await LocalAuthentication.authenticateAsync({
+          promptMessage: 'Unlock Spendly',
+          cancelLabel: 'Use PIN',
+          fallbackLabel: 'Use PIN',
+          biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
+          disableDeviceFallback: Platform.OS === 'ios',
+        });
+        if (res.success) {
+          await clearPinLockout();
+          setLockout(INITIAL_LOCKOUT_STATE);
+          setPin('');
+          setError(null);
+          setLocked(false);
+        } else if (res.error && res.error !== 'user_cancel' && res.error !== 'system_cancel') {
+          setError('Tap fingerprint again or enter 4-digit PIN');
+        }
+      } catch {
+        setError('Tap fingerprint again or enter 4-digit PIN');
+      } finally {
+        bioPrompting.current = false;
+      }
+    },
+    [biometricUnlock, lockout]
+  );
+
+  // Auto-prompt ONLY when app is foreground active (never while screen is off/background!)
   useEffect(() => {
-    if (checked && locked && biometricUnlock && bioReady && remainingLockSec <= 0) {
-      void promptBiometric();
+    if (
+      !checked ||
+      !locked ||
+      !isActive ||
+      !biometricUnlock ||
+      !bioReady ||
+      remainingLockSec > 0 ||
+      autoPromptedForLockRef.current
+    ) {
+      return;
     }
-  }, [checked, locked, biometricUnlock, bioReady, remainingLockSec, promptBiometric]);
+    autoPromptedForLockRef.current = true;
+    const timer = setTimeout(() => {
+      if (AppState.currentState === 'active') {
+        void promptBiometric(false);
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [checked, locked, isActive, biometricUnlock, bioReady, remainingLockSec, bioTriggerCount, promptBiometric]);
 
   const handleDigit = async (key: string) => {
     if (key === 'BIO') {
-      await promptBiometric();
+      await promptBiometric(true);
       return;
     }
     if (verifying.current) return;

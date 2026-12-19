@@ -11,7 +11,7 @@ vi.mock('react-native', async()=>{
  const web=await import('react-native-web');
  return {...web,Modal:web.View,useColorScheme:()=>data.dark?'dark':'light',useWindowDimensions:()=>data};
 });
-vi.mock('expo-router',()=>({router:{},usePathname:()=>'/',useLocalSearchParams:()=>({})}));
+vi.mock('expo-router',()=>({router:{},usePathname:()=>'/',useLocalSearchParams:()=>({}),useNavigation:()=>({addListener:()=>()=>{}})}));
 vi.mock('expo-haptics',()=>({}));
 vi.mock('@expo/vector-icons',()=>({Ionicons:()=>null}));
 vi.mock('react-native-safe-area-context',async()=>({SafeAreaView:(await import('react-native-web')).View,useSafeAreaInsets:()=>({top:0,left:0,right:0,bottom:0})}));
@@ -42,6 +42,6 @@ it.each([[360,640,false],[412,915,true],[1024,768,true],[1440,900,false]])('rend
  data.entries.pop();
  expect(render()).toContain('Tk 3,000');
  const sheet=renderToStaticMarkup(React.createElement(HomeSheet,{initial:'More',amount:0,details:{walletId:'w',note:'',category:''}}));
- for(const row of ['Financial Dashboard','Transfers','Budgets','Recurring payments','Lend &amp; Borrow','Goals','Categories','Templates','Export data','Account and sync','Settings'])expect(sheet).toContain(row);
+ for(const row of ['Financial Dashboard','Transfers','Recurring payments','Lend &amp; Borrow','Goals','Categories','Templates','Export data','Account and sync','Settings'])expect(sheet).toContain(row);
  expect((dark?DARK_PALETTE:LIGHT_PALETTE).bg).toBe(dark?'#000000':'#FFFFFF');
 });

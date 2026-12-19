@@ -12,7 +12,7 @@ import { MOTION, useReducedMotion } from '@/theme/motion';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { router, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation, usePathname } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -197,9 +197,13 @@ function Calculator() {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const params = useLocalSearchParams<{ repeatId?: string }>();
   const path = usePathname();
+  const navigation = useNavigation();
   useEffect(() => {
-    if (path !== '/' && sheet) show(null);
-  }, [path, sheet]);
+    const unsub = navigation?.addListener?.('blur', () => {
+      show(null);
+    });
+    return typeof unsub === 'function' ? unsub : undefined;
+  }, [navigation]);
   const result = evaluatePost(expr);
   const color = t.isDark ? '#A4F2BF' : '#08774A';
   const meta = details.walletId === w?.id ? details : blank(w?.id ?? '');

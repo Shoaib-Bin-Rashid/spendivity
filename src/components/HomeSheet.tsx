@@ -20,11 +20,12 @@ import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  BackHandler,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -40,7 +41,6 @@ const groups = [
     'Money',
     ['Financial Dashboard', 'stats-chart-outline'],
     ['Transfers', 'swap-horizontal-outline'],
-    ['Budgets', 'pie-chart-outline'],
     ['Recurring payments', 'calendar-outline'],
     ['Goals', 'flag-outline'],
     ['Lend & Borrow', 'people-outline'],
@@ -220,6 +220,18 @@ export function HomeSheet({
   }
 
   const dismiss = () => (section === initial ? animateClose() : set(initial));
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+
+  // Handle Android hardware Back button cleanly for in-tree sheet overlay
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismissRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   const {
     names: categories,
     expenseNames,
@@ -276,7 +288,7 @@ export function HomeSheet({
   });
 
   return (
-    <Modal transparent animationType="none" onRequestClose={dismiss}>
+    <View style={[StyleSheet.absoluteFill, { zIndex: 100 }]} pointerEvents="box-none">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}
@@ -362,6 +374,9 @@ export function HomeSheet({
                       key={label}
                       accessibilityRole="button"
                       onPress={() => {
+                        if (label === 'Transfers') {
+                          return set('Transfer');
+                        }
                         if (
                           label === 'Categories' ||
                           label === 'Goals' ||
@@ -371,25 +386,20 @@ export function HomeSheet({
                         ) {
                           return set(label);
                         }
-                        // Coordinated navigation: keep Menu sheet mounted while target screen slides in;
-                        // index.tsx clears sheet automatically once pathname leaves '/' (zero Home flash, no timeout hack).
-                        if (label === 'Transfers' || label === 'Budgets') {
-                          router.navigate({ pathname: '/wallets', params: { action: label } });
-                        } else {
-                          router.navigate({
-                            pathname: '/analytics',
-                            params: {
-                              section:
-                                label === 'Financial Dashboard'
-                                  ? 'dashboard'
-                                  : label === 'Settings'
-                                    ? 'settings'
-                                    : label === 'Export data'
-                                      ? 'export'
-                                      : 'account',
-                            },
-                          });
-                        }
+                        // In-tree overlay stays calmly underneath while native Stack slides target screen over it
+                        router.navigate({
+                          pathname: '/analytics',
+                          params: {
+                            section:
+                              label === 'Financial Dashboard'
+                                ? 'dashboard'
+                                : label === 'Settings'
+                                  ? 'settings'
+                                  : label === 'Export data'
+                                    ? 'export'
+                                    : 'account',
+                          },
+                        });
                       }}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
@@ -929,6 +939,6 @@ export function HomeSheet({
           )}
         </Animated.View>
       </KeyboardAvoidingView>
-    </Modal>
+    </View>
   );
 }
