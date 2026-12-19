@@ -96,14 +96,44 @@ export default function HistoryScreen() {
   const [actionError, setActionError] = useState('');
   const [selection, setSelection] = useState<Map<string, string> | null>(null);
   const [bulkName, setBulkName] = useState('');
+  const [reviewMode, setReviewMode] = useState(false);
   const actionLock = useRef(false);
+
+  const isUncategorizedReviewable = (tx: Transaction) =>
+    tx.deletedAt === null &&
+    tx.type !== 'transfer' &&
+    !isReserved(tx.category) &&
+    categoryName(tx.category) === 'Uncategorized';
+
+  const uncategorizedCount = useMemo(
+    () => transactions.filter(isUncategorizedReviewable).length,
+    [transactions],
+  );
+
   const filtered = useMemo(
     () =>
       transactions
-        .filter((tx) => matchLedger(tx, filters, filterType, query.trim(), walletMap))
+        .filter((tx) => {
+          if (reviewMode && !isUncategorizedReviewable(tx)) return false;
+          return matchLedger(tx, filters, filterType, query.trim(), walletMap);
+        })
         .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)),
-    [transactions, filters, filterType, query, walletMap],
+    [transactions, filters, filterType, query, walletMap, reviewMode],
   );
+
+  const quickAssignCategory = async (tx: Transaction, nextCategory: string) => {
+    await runAction(async () => {
+      await updateTransaction(tx.id, {
+        amountMinor: tx.amountMinor,
+        walletId: tx.walletId,
+        expectedUpdatedAt: tx.updatedAt,
+        expression: tx.expression,
+        category: nextCategory,
+        note: tx.note,
+        occurredAt: tx.occurredAt,
+      });
+    });
+  };
 
   const toggleSelection = (tx: Transaction) => {
     if (tx.type === 'transfer' || isReserved(tx.category) || actionLock.current) return;
@@ -352,6 +382,36 @@ export default function HistoryScreen() {
             )}
           </View>
         </View>
+        {reviewMode && !opening && !isTransfer && !selection ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, paddingTop: 6 }}
+          >
+            {(isIncome
+              ? (['Salary', 'Freelancing', 'Business', 'Family Support', 'Other Income'] as const)
+              : (['Food', 'Transport', 'Shopping', 'Bills', 'Personal', 'Other'] as const)
+            ).map((cat) => (
+              <Pressable
+                key={cat}
+                accessibilityRole="button"
+                onPress={() => void quickAssignCategory(item, cat)}
+                style={{
+                  paddingHorizontal: 11,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: theme.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '600' }}>
+                  {cat}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
       </View>
     );
   };
@@ -555,6 +615,52 @@ export default function HistoryScreen() {
           })}
         </View>
 
+        {(uncategorizedCount > 0 || reviewMode) && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setReviewMode((v) => !v)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderRadius: 14,
+              backgroundColor: reviewMode ? theme.accent : theme.surface,
+              borderWidth: 1,
+              borderColor: reviewMode ? theme.accent : theme.border,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons
+                name="albums-outline"
+                size={16}
+                color={reviewMode ? '#FFFFFF' : theme.accent}
+              />
+              <Text
+                style={{
+                  color: reviewMode ? '#FFFFFF' : theme.textPrimary,
+                  fontSize: 13,
+                  fontWeight: '700',
+                }}
+              >
+                {reviewMode
+                  ? `Review Inbox (${uncategorizedCount} left)`
+                  : `Review Inbox · ${uncategorizedCount} uncategorized`}
+              </Text>
+            </View>
+            <Text
+              style={{
+                color: reviewMode ? '#FFFFFF' : actionText,
+                fontSize: 12.5,
+                fontWeight: '700',
+              }}
+            >
+              {reviewMode ? 'Done' : 'Categorize →'}
+            </Text>
+          </Pressable>
+        )}
+
         {deletedId ? (
           <View
             style={[
@@ -584,8 +690,20 @@ export default function HistoryScreen() {
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-                No matching transactions yet.
+                {reviewMode
+                  ? 'All caught up! Every transaction is categorized.'
+                  : 'No matching transactions yet.'}
               </Text>
+              {reviewMode ? (
+                <Pressable
+                  onPress={() => setReviewMode(false)}
+                  style={{ marginTop: 10, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: theme.surfaceElevated }}
+                >
+                  <Text style={{ color: actionText, fontWeight: '700', fontSize: 13 }}>
+                    Show all transactions
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           }
         />

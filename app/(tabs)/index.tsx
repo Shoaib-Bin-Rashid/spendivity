@@ -1,10 +1,11 @@
 import { useCatalog } from '@/components/CategoryEditor';
 import { useDraft } from '@/components/DraftMemory';
 import { HomeSheet, type Details } from '@/components/HomeSheet';
-import { usePreferences } from '@/components/Preferences';
+import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
 import { WalletRail } from '@/components/WalletRail';
 import { evaluatePost } from '@/domain/calculator';
 import { splitCategory } from '@/domain/categories';
+import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { homeLayout } from '@/theme/homeLayout';
@@ -13,7 +14,7 @@ import { useSpendlyTheme } from '@/theme/tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams, useNavigation, usePathname } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Platform,
@@ -153,7 +154,7 @@ export default function Home() {
 function Calculator() {
   const t = useSpendlyTheme();
   const {
-    value: { haptics, keyHaptics, mask, language, showQuickCategories },
+    value: { haptics, keyHaptics, mask, language, showQuickCategories, showBudgetPreview, walletConfigs },
   } = usePreferences();
   const reducedMotion = useReducedMotion();
   const label = useCallback(
@@ -168,6 +169,7 @@ function Calculator() {
 
   const {
     activeWallet: w,
+    todayIso,
     setActiveWalletId,
     transactions,
     addTransaction,
@@ -207,6 +209,43 @@ function Calculator() {
   const result = evaluatePost(expr);
   const color = t.isDark ? '#A4F2BF' : '#08774A';
   const meta = details.walletId === w?.id ? details : blank(w?.id ?? '');
+  const activeMetrics = useMemo(
+    () => (w ? computeWalletMetrics(w, transactions, todayIso) : null),
+    [w, transactions, todayIso]
+  );
+  const activeWalletCfg = useMemo(
+    () => (w ? resolveWalletCardConfig(w.id, w.kind, walletConfigs) : null),
+    [w, walletConfigs]
+  );
+  const budgetPreview = useMemo(() => {
+    if (
+      !w ||
+      !activeMetrics ||
+      showBudgetPreview === false ||
+      mask ||
+      !result.ok ||
+      result.minor <= 0 ||
+      limited
+    ) {
+      return null;
+    }
+    const afterBalance = activeMetrics.balanceMinor - result.minor;
+    const balanceText = formatMinor(afterBalance, w.currencyCode, { hideZeroDecimals: true });
+    if (activeWalletCfg?.hasBudgetEnd) {
+      const afterDaily = Math.round(
+        Math.max(0, afterBalance) / Math.max(1, activeMetrics.remainingDays)
+      );
+      const dailyText = formatMinor(afterDaily, w.currencyCode, { hideZeroDecimals: true });
+      return {
+        text: `After spend: ${balanceText} · ${dailyText}/day`,
+        over: afterBalance < 0,
+      };
+    }
+    return {
+      text: `After spend: ${balanceText}`,
+      over: afterBalance < 0,
+    };
+  }, [w, activeMetrics, activeWalletCfg, showBudgetPreview, mask, result, limited]);
 
   const prevWalletIdRef = useRef<string | undefined>(w?.id);
   useEffect(() => {
@@ -435,9 +474,14 @@ function Calculator() {
       <View
         accessibilityLiveRegion="polite"
         style={{
-          minHeight: receipt ? 44 : message || limited || meta.category || meta.note ? 32 : 16,
+          minHeight: receipt
+            ? 44
+            : message || limited || meta.category || meta.note || budgetPreview
+              ? 30
+              : 16,
           flexDirection: 'row',
           alignItems: 'center',
+          justifyContent: receipt ? 'flex-start' : 'space-between',
           gap: 8,
         }}
       >
@@ -482,11 +526,28 @@ function Calculator() {
             </Pressable>
           </Animated.View>
         ) : (
-          <Text numberOfLines={2} style={{ color: t.textSecondary, fontSize: 13 }}>
-            {limited
-              ? 'Limit reached. Use backspace or AC.'
-              : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
-          </Text>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <Text numberOfLines={1} style={{ color: t.textSecondary, fontSize: 12.5, flexShrink: 1 }}>
+              {limited
+                ? 'Limit reached. Use backspace or AC.'
+                : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
+            </Text>
+            {budgetPreview && !message && (
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                style={{
+                  color: budgetPreview.over ? t.expense : t.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {budgetPreview.text}
+              </Text>
+            )}
+          </View>
         )}
       </View>
     </View>

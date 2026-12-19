@@ -109,10 +109,13 @@ export default function WalletsScreen() {
   const transferRef = useRef(false);
 
   const [renew,setRenew]=useState(false);
-  const [correction,setCorrection]=useState('');
+  const [adjustingWallet, setAdjustingWallet] = useState<Wallet | null>(null);
+  const [actualBalanceInput, setActualBalanceInput] = useState('');
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [adjustSaving, setAdjustSaving] = useState(false);
   const adjustmentId=useRef('');
   const openEditWalletModal = (w: Wallet) => {
-    setRenew(false);setCorrection('');adjustmentId.current=generateUuidV4();
+    setRenew(false);
     setEditingWallet(w);
     setEditName(w.name);
     setEditKind(w.kind);
@@ -310,17 +313,59 @@ export default function WalletsScreen() {
     try{await updateWallet(w.id,{...change,expectedUpdatedAt:w.updatedAt});setNotice('')}
     catch(err){setNotice(err instanceof Error?err.message:'Unable to update wallet.')}
   }
-  async function adjust(increase:boolean){
-    if(editWalletRef.current||!editingWallet)return;
-    const amountMinor=parseAmountToMinor(correction);
-    if(!amountMinor){setEditWalletError('Enter a positive correction.');return}
-    editWalletRef.current=true;
-    try{
-      await addTransaction({walletId:editingWallet.id,type:increase?'income':'expense',amountMinor,
-        draftId:adjustmentId.current,category:'Balance adjustment · '+(increase?'Increase':'Decrease'),note:'Balance correction'});
-      setEditingWallet(null);setNotice('Correction recorded in History.');
-    }catch{setEditWalletError('Could not confirm correction. Check History before retrying.')}
-    finally{editWalletRef.current=false}
+  function openAdjustModal(w: Wallet) {
+    const currentMinor = computeWalletMetrics(w, transactions, todayIso).balanceMinor;
+    setAdjustingWallet(w);
+    setActualBalanceInput(
+      formatMinor(currentMinor, w.currencyCode, { includeCurrency: false, hideZeroDecimals: true }).replace(/,/g, '')
+    );
+    setAdjustError(null);
+    adjustmentId.current = generateUuidV4();
+  }
+
+  async function commitAdjustment(asMissedExpense: boolean) {
+    if (adjustSaving || !adjustingWallet) return;
+    setAdjustError(null);
+    const trimmed = actualBalanceInput.trim();
+    const isNeg = trimmed.startsWith('-');
+    const absMinor = parseAmountToMinor(isNeg ? trimmed.slice(1) : trimmed);
+    if (absMinor === null) {
+      setAdjustError('Enter a valid balance amount (e.g. 1100 or 0).');
+      return;
+    }
+    const targetMinor = isNeg ? -absMinor : absMinor;
+    const currentMinor = computeWalletMetrics(adjustingWallet, transactions, todayIso).balanceMinor;
+    const diffMinor = targetMinor - currentMinor;
+    if (diffMinor === 0) {
+      setAdjustError('Balance already matches your wallet.');
+      return;
+    }
+    const increase = diffMinor > 0;
+    const absDiff = Math.abs(diffMinor);
+    setAdjustSaving(true);
+    try {
+      await addTransaction({
+        walletId: adjustingWallet.id,
+        type: increase ? 'income' : 'expense',
+        amountMinor: absDiff,
+        draftId: adjustmentId.current,
+        category:
+          !increase && asMissedExpense
+            ? 'Other'
+            : 'Balance adjustment · ' + (increase ? 'Increase' : 'Decrease'),
+        note: !increase && asMissedExpense ? 'Missed expense (Balance check)' : 'Balance adjustment',
+      });
+      setAdjustingWallet(null);
+      setNotice(
+        !increase && asMissedExpense
+          ? 'Missed expense recorded in History.'
+          : 'Balance adjusted in History.'
+      );
+    } catch {
+      setAdjustError('Could not save adjustment. Check History before retrying.');
+    } finally {
+      setAdjustSaving(false);
+    }
   }
   function selectPeriod(w:Wallet,days:number){
     const today=dayInZone(new Date().toISOString(),w.timeZone);
@@ -534,6 +579,24 @@ export default function WalletsScreen() {
                   }}
                 >
                   <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>Edit</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    openAdjustModal(w);
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: theme.surfaceElevated,
+                  }}
+                >
+                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                    Adjust
+                  </Text>
                 </Pressable>
 
                 {cfg.hasBudgetEnd ? (
@@ -973,10 +1036,161 @@ export default function WalletsScreen() {
                   </Text>
                 </Pressable>
               </View>
-              <Text style={{color:theme.textSecondary}}>Record a separate balance correction in {editingWallet?.currencyCode}. This posts immediately and does not save other edits.</Text>
-              <TextInput value={correction} onChangeText={setCorrection} keyboardType="decimal-pad" accessibilityLabel="Balance correction" style={[styles.input,{color:theme.textPrimary,borderColor:theme.border}]}/>
-              <View style={styles.kindRow}>{[true,false].map(increase=><Pressable key={String(increase)} style={{padding:14,minHeight:48,backgroundColor:theme.keyBg,borderRadius:12}} onPress={()=>void adjust(increase)}><Text style={{color:theme.textPrimary}}>{increase?'Increase balance':'Decrease balance'}</Text></Pressable>)}</View>
             </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Clean Actual-Balance Adjust Modal */}
+      <Modal
+        visible={adjustingWallet !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAdjustingWallet(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {adjustingWallet ? (() => {
+              const currentMinor = computeWalletMetrics(adjustingWallet, transactions, todayIso).balanceMinor;
+              const trimmed = actualBalanceInput.trim();
+              const isNeg = trimmed.startsWith('-');
+              const parsedAbs = parseAmountToMinor(isNeg ? trimmed.slice(1) : trimmed);
+              const targetMinor = parsedAbs === null ? null : isNeg ? -parsedAbs : parsedAbs;
+              const diffMinor = targetMinor === null ? null : targetMinor - currentMinor;
+              return (
+                <View style={{ gap: 12 }}>
+                  <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+                    Adjust Balance · {adjustingWallet.name}
+                  </Text>
+                  <View
+                    style={{
+                      backgroundColor: theme.surfaceElevated,
+                      borderRadius: 12,
+                      padding: 12,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ color: theme.textSecondary, fontSize: 13 }}>Current app balance</Text>
+                    <Text style={{ color: theme.textPrimary, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                      {formatMinor(currentMinor, adjustingWallet.currencyCode)}
+                    </Text>
+                  </View>
+
+                  <View style={{ gap: 4 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                      Actual balance right now ({adjustingWallet.currencyCode})
+                    </Text>
+                    <TextInput
+                      value={actualBalanceInput}
+                      onChangeText={setActualBalanceInput}
+                      keyboardType="decimal-pad"
+                      placeholder="Enter actual amount"
+                      placeholderTextColor={theme.textMuted}
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.surfaceElevated,
+                          color: theme.textPrimary,
+                          borderColor: theme.border,
+                          fontSize: 18,
+                          fontWeight: '700',
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  {diffMinor !== null && (
+                    <View
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        borderRadius: 12,
+                        backgroundColor:
+                          diffMinor === 0
+                            ? theme.surfaceElevated
+                            : diffMinor > 0
+                              ? '#10B9811A'
+                              : '#EF44441A',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color:
+                            diffMinor === 0
+                              ? theme.textSecondary
+                              : diffMinor > 0
+                                ? theme.income
+                                : theme.expense,
+                        }}
+                      >
+                        {diffMinor === 0
+                          ? 'Balances already match!'
+                          : `Difference: ${diffMinor > 0 ? '+' : '−'}${formatMinor(Math.abs(diffMinor), adjustingWallet.currencyCode, { hideZeroDecimals: true })}`}
+                      </Text>
+                    </View>
+                  )}
+
+                  {adjustError ? (
+                    <Text style={{ color: theme.expense, fontSize: 12.5, fontWeight: '600' }}>
+                      {adjustError}
+                    </Text>
+                  ) : null}
+
+                  <View style={{ gap: 8 }}>
+                    <Pressable
+                      disabled={adjustSaving || diffMinor === null || diffMinor === 0}
+                      onPress={() => void commitAdjustment(false)}
+                      style={[
+                        styles.modalBtn,
+                        {
+                          flex: 0,
+                          backgroundColor: theme.accent,
+                          opacity: adjustSaving || !diffMinor ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                        {adjustSaving ? 'Saving...' : 'Adjust Balance (Exclude from spending)'}
+                      </Text>
+                    </Pressable>
+
+                    {diffMinor !== null && diffMinor < 0 && (
+                      <Pressable
+                        disabled={adjustSaving}
+                        onPress={() => void commitAdjustment(true)}
+                        style={[
+                          styles.modalBtn,
+                          {
+                            flex: 0,
+                            backgroundColor: theme.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                          Record as Missed Expense (Other)
+                        </Text>
+                      </Pressable>
+                    )}
+
+                    <Pressable
+                      onPress={() => setAdjustingWallet(null)}
+                      style={[styles.modalBtn, { flex: 0, backgroundColor: theme.surfaceElevated }]}
+                    >
+                      <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })() : null}
           </View>
         </KeyboardAvoidingView>
       </Modal>

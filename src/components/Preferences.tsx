@@ -76,6 +76,7 @@ const schema = z.object({
   showSpentToday: z.boolean().default(true),
   showAvgBudget: z.boolean().default(true),
   showQuickCategories: z.boolean().default(true),
+  showBudgetPreview: z.boolean().default(true),
   biometricUnlock: z.boolean().default(false),
   walletColors: z.record(z.string(), z.enum(WALLET_COLOR_IDS)).default({}),
   walletConfigs: z.record(z.string(), WalletCardConfigSchema).default({}),
@@ -95,6 +96,7 @@ const initial: Settings = {
   showSpentToday: true,
   showAvgBudget: true,
   showQuickCategories: true,
+  showBudgetPreview: true,
   biometricUnlock: false,
   walletColors: {},
   walletConfigs: {},
@@ -256,6 +258,7 @@ export function PreferencesForm() {
             ['showSpentToday', 'Show Spent Today on card'],
             ['showAvgBudget', 'Show Daily Budget on card'],
             ['showQuickCategories', 'Show Quick Category bar on Home'],
+            ['showBudgetPreview', 'Show live budget preview on calculator'],
             ['reducedMotion', 'Reduce animations (instant snap)'],
             ['showPace', 'Show pace and streak in Insights'],
           ] as const
