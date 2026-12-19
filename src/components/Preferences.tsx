@@ -76,6 +76,7 @@ const schema = z.object({
   showSpentToday: z.boolean().default(true),
   showAvgBudget: z.boolean().default(true),
   showQuickCategories: z.boolean().default(true),
+  biometricUnlock: z.boolean().default(false),
   walletColors: z.record(z.string(), z.enum(WALLET_COLOR_IDS)).default({}),
   walletConfigs: z.record(z.string(), WalletCardConfigSchema).default({}),
 });
@@ -94,6 +95,7 @@ const initial: Settings = {
   showSpentToday: true,
   showAvgBudget: true,
   showQuickCategories: true,
+  biometricUnlock: false,
   walletColors: {},
   walletConfigs: {},
 };
@@ -229,8 +231,8 @@ export function PreferencesForm() {
 
   const handleAutoDetect = () => {
     const detected = detectRegionDefaults();
-    save({ currency: detected.currency, language: detected.language });
-    setRegionNote(`Detected ${detected.regionLabel}.`);
+    save({ currency: detected.currency });
+    setRegionNote(`Detected ${detected.regionLabel} (${detected.currency}).`);
   };
 
   return (
@@ -326,18 +328,11 @@ export function PreferencesForm() {
 
       <View style={{ height: 1, backgroundColor: t.border }} />
 
-      {/* Language Selector: English (default), Bangla, + More */}
+      {/* Language Selector: English (default) & Bangla */}
       <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ color: t.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 }}>
-            LANGUAGE
-          </Text>
-          <Pressable onPress={handleAutoDetect} hitSlop={8}>
-            <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>
-              Auto-detect region
-            </Text>
-          </Pressable>
-        </View>
+        <Text style={{ color: t.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 }}>
+          LANGUAGE
+        </Text>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {PRIMARY_LANGUAGES.map((language) => {
@@ -370,69 +365,21 @@ export function PreferencesForm() {
               </Pressable>
             );
           })}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setMoreLangs((v) => !v)}
-            style={{
-              paddingHorizontal: 14,
-              paddingVertical: 11,
-              minHeight: 44,
-              borderRadius: 12,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-              backgroundColor: moreLangs ? t.surfaceElevated : t.keyBg,
-              borderWidth: 1,
-              borderColor: moreLangs ? t.accent : 'transparent',
-            }}
-          >
-            <Text style={{ color: t.textPrimary, fontWeight: '700', fontSize: 13 }}>More</Text>
-            <Ionicons
-              name={moreLangs ? 'chevron-up' : 'chevron-down'}
-              size={14}
-              color={t.textSecondary}
-            />
-          </Pressable>
         </View>
-
-        {moreLangs ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {EXTRA_LANGUAGES.map((language) => {
-              const active = language === value.language;
-              return (
-                <Pressable
-                  key={language}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => save({ language })}
-                  style={{
-                    paddingHorizontal: 14,
-                    paddingVertical: 9,
-                    borderRadius: 10,
-                    backgroundColor: active ? t.accent : t.keyBg,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: active ? '#FFFFFF' : t.textPrimary,
-                      fontWeight: '600',
-                      fontSize: 12,
-                    }}
-                  >
-                    {language}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
       </View>
 
       {/* Currency Selector: USD, BDT, EUR, + More + Custom ISO */}
       <View style={{ gap: 8 }}>
-        <Text style={{ color: t.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 }}>
-          DEFAULT CURRENCY ({value.currency})
-        </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ color: t.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 }}>
+            DEFAULT CURRENCY ({value.currency})
+          </Text>
+          <Pressable onPress={handleAutoDetect} hitSlop={8}>
+            <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>
+              Auto-detect currency
+            </Text>
+          </Pressable>
+        </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {PRIMARY_CURRENCIES.map((currency) => {
             const active = currency === value.currency;

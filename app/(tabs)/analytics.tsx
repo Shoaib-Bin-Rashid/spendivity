@@ -12,6 +12,9 @@ import { computeUnderBudgetStreak } from '@/domain/habits';
 import { router, useLocalSearchParams } from 'expo-router';
 import { categoryName, summarize } from '@/domain/reports';
 import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as LocalAuthentication from 'expo-local-authentication';
+import * as Sharing from 'expo-sharing';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,12 +23,21 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { clearStoredPin, hasStoredPin, savePin, verifyStoredPin } from '@/data/pinStorage';
+import {
+  clearPinLockout,
+  clearStoredPin,
+  hasStoredPin,
+  readPinLockout,
+  savePin,
+  savePinLockout,
+  verifyStoredPin,
+} from '@/data/pinStorage';
 import { computeBurnRate, computeDailySpendSeries, type AnalyticsRange } from '@/domain/analytics';
 import { serializeTransactionsToCsv } from '@/domain/export';
 import {
@@ -39,7 +51,11 @@ import {
   isoTimestampToLocalDate,
   isValidCalendarIsoDate,
 } from '@/domain/money';
-import { isValidPin } from '@/domain/pinLock';
+import {
+  getRemainingLockoutSeconds,
+  isValidPin,
+  recordFailedPinAttempt,
+} from '@/domain/pinLock';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme, useThemePreference, type ThemePreference } from '@/theme/tokens';
 
@@ -102,7 +118,10 @@ export default function AnalyticsScreen() {
   const [start, setStart] = useState(addDaysToIsoDate(todayIso, -29));
   const [end, setEnd] = useState(todayIso);
   const [expandedCategory, setExpandedCategory] = useState('');
-  const {value:{showPace},save}=usePreferences();
+  const {
+    value: { showPace, biometricUnlock },
+    save,
+  } = usePreferences();
   const [canRollback,offerRollback]=useState(false);
   const [confirmRollback,askRollback]=useState(false);
   useEffect(()=>{
@@ -117,7 +136,9 @@ export default function AnalyticsScreen() {
   const [showPinSetup, setShowPinSetup] = useState(false);
   const [showPinDisable, setShowPinDisable] = useState(false);
   const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
   const [confirmDisablePin, setConfirmDisablePin] = useState('');
+  const [bioAvailable, setBioAvailable] = useState(false);
   const [pinStatus, setPinStatus] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -128,11 +149,20 @@ export default function AnalyticsScreen() {
 
   useEffect(() => {
     void hasStoredPin().then(setPinEnabled).catch(()=>setPinStatus('Lock settings unavailable.'));
+    if (Platform.OS !== 'web') {
+      void Promise.all([
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+      ])
+        .then(([hw, enrolled]) => setBioAvailable(Boolean(hw && enrolled)))
+        .catch(() => setBioAvailable(false));
+    }
   }, []);
 
   useEffect(() => {
     setPassword('');
     setNewPin('');
+    setConfirmNewPin('');
     setEmail('');
     setAuthFeedback(null);
     setShowPinSetup(false);
@@ -150,6 +180,10 @@ export default function AnalyticsScreen() {
       setPinStatus('Enter a 4-digit numeric PIN.');
       return;
     }
+    if (newPin.trim() !== confirmNewPin.trim()) {
+      setPinStatus('PINs do not match. Re-enter the same 4 digits.');
+      return;
+    }
     try {
       await savePin(newPin.trim());
       if (!(await verifyStoredPin(newPin.trim()))) throw new Error();
@@ -159,28 +193,73 @@ export default function AnalyticsScreen() {
     }
     setPinEnabled(true);
     setNewPin('');
+    setConfirmNewPin('');
     setShowPinSetup(false);
-    setPinStatus('4-digit PIN lock enabled.');
+    setPinStatus('4-digit PIN lock enabled. You can now enable Fingerprint unlock below.');
+  };
+
+  const handleToggleBiometric = async (next: boolean) => {
+    setPinStatus(null);
+    if (!next) {
+      save({ biometricUnlock: false });
+      setPinStatus('Fingerprint unlock disabled.');
+      return;
+    }
+    if (Platform.OS === 'web' || !bioAvailable) {
+      setPinStatus('No fingerprint or biometric sensor enrolled on this device.');
+      return;
+    }
+    try {
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Verify fingerprint to enable biometric unlock',
+        fallbackLabel: 'Use PIN',
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: true,
+      });
+      if (res.success) {
+        save({ biometricUnlock: true });
+        setPinStatus('Fingerprint unlock enabled.');
+      } else {
+        setPinStatus('Fingerprint verification cancelled.');
+      }
+    } catch {
+      setPinStatus('Could not verify biometrics on this device.');
+    }
   };
 
   const handleDisablePin = async () => {
     setPinStatus(null);
+    const lockout = await readPinLockout();
+    const waitSec = getRemainingLockoutSeconds(lockout, Date.now());
+    if (waitSec > 0) {
+      setPinStatus(`Too many failed attempts. Wait ${waitSec}s before retrying.`);
+      return;
+    }
     if (!isValidPin(confirmDisablePin.trim())) {
       setPinStatus('Enter your current 4-digit PIN to disable lock.');
       return;
     }
     const valid = await verifyStoredPin(confirmDisablePin.trim());
     if (!valid) {
-      setPinStatus('Current PIN is incorrect.');
+      const nextLock = recordFailedPinAttempt(lockout, Date.now());
+      await savePinLockout(nextLock);
+      const nextWait = getRemainingLockoutSeconds(nextLock, Date.now());
+      setPinStatus(
+        nextWait > 0
+          ? `Incorrect PIN. Locked for ${nextWait}s.`
+          : 'Current PIN is incorrect.'
+      );
       return;
     }
     try {
       await clearStoredPin();
+      await clearPinLockout();
       if (await hasStoredPin()) throw new Error();
     } catch {
       setPinStatus('Could not remove PIN. Retry.');
       return;
     }
+    save({ biometricUnlock: false });
     setPinEnabled(false);
     setShowPinSetup(false);
     setShowPinDisable(false);
@@ -291,15 +370,28 @@ export default function AnalyticsScreen() {
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setExportStatus('Download requested.');
-      } else if (text.length <= 250000) {
-        const result = await Share.share({ title: filename, message: text });
-        setExportStatus(
-          result.action === Share.dismissedAction
-            ? 'Sharing cancelled.'
-            : 'Shared. Check the saved copy before relying on it.',
-        );
       } else {
-        setExportStatus('Too large to share as text. Export from a browser with the same records.');
+        const dir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+        if (dir && (await Sharing.isAvailableAsync())) {
+          const uri = dir + filename;
+          await FileSystem.writeAsStringAsync(uri, text, {
+            encoding: FileSystem.EncodingType.UTF8,
+          });
+          await Sharing.shareAsync(uri, {
+            mimeType: isCsv ? 'text/csv' : 'application/json',
+            dialogTitle: 'Export ' + filename,
+          });
+          setExportStatus('File ready to save or share (' + filename + ').');
+        } else if (text.length <= 250000) {
+          const result = await Share.share({ title: filename, message: text });
+          setExportStatus(
+            result.action === Share.dismissedAction
+              ? 'Sharing cancelled.'
+              : 'Shared. Check the saved copy before relying on it.',
+          );
+        } else {
+          setExportStatus('File sharing unavailable on this device.');
+        }
       }
     } catch {
       setExportStatus('Could not prepare the export. Check the records and try again.');
@@ -872,34 +964,86 @@ export default function AnalyticsScreen() {
               </View>
 
               {showPinSetup ? (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput
-                    value={newPin}
-                    onChangeText={setNewPin}
-                    placeholder="New 4-digit PIN"
-                    placeholderTextColor={theme.textMuted}
-                    keyboardType="number-pad"
-                    secureTextEntry
-                    maxLength={4}
-                    style={[
-                      styles.input,
-                      {
-                        flex: 1,
-                        backgroundColor: theme.surfaceElevated,
-                        color: theme.textPrimary,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  />
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput
+                      value={newPin}
+                      onChangeText={setNewPin}
+                      placeholder="New 4-digit PIN"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={4}
+                      style={[
+                        styles.input,
+                        {
+                          flex: 1,
+                          backgroundColor: theme.surfaceElevated,
+                          color: theme.textPrimary,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    />
+                    <TextInput
+                      value={confirmNewPin}
+                      onChangeText={setConfirmNewPin}
+                      placeholder="Confirm PIN"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      maxLength={4}
+                      style={[
+                        styles.input,
+                        {
+                          flex: 1,
+                          backgroundColor: theme.surfaceElevated,
+                          color: theme.textPrimary,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    />
+                  </View>
                   <Pressable
                     onPress={() => void handleSavePin()}
                     style={[
                       styles.btn,
-                      { flex: 0, paddingHorizontal: 18, backgroundColor: theme.accent },
+                      { paddingHorizontal: 18, backgroundColor: theme.accent },
                     ]}
                   >
-                    <Text style={styles.btnText}>Save</Text>
+                    <Text style={styles.btnText}>Save 4-Digit PIN</Text>
                   </Pressable>
+                </View>
+              ) : null}
+
+              {pinEnabled && Platform.OS !== 'web' ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    borderTopWidth: 1,
+                    borderColor: theme.border,
+                    paddingTop: 10,
+                    marginTop: 4,
+                  }}
+                >
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                      Fingerprint / Biometric Unlock
+                    </Text>
+                    <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                      {bioAvailable
+                        ? 'Unlock Spendly faster with fingerprint or face unlock.'
+                        : 'Enroll fingerprint in device settings to enable.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={Boolean(biometricUnlock && bioAvailable)}
+                    disabled={!bioAvailable}
+                    onValueChange={(v) => void handleToggleBiometric(v)}
+                    trackColor={{ false: theme.border, true: theme.accent }}
+                    thumbColor="#FFFFFF"
+                  />
                 </View>
               ) : null}
 

@@ -1,5 +1,6 @@
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
-import { dayInZone } from '@/domain/calendar';
+import { dayInZone, localDay } from '@/domain/calendar';
+import { isCashMovement } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
 import { WALLET_KIND_LABELS } from '@/domain/types';
@@ -76,20 +77,19 @@ export const WalletRail = React.memo(function WalletRail({
     const nowRef = `${validToday}T12:00:00.000Z`;
 
     return wallets.map((w) => {
-      const localDay = w.timeZone ? dayInZone(nowRef, w.timeZone) : validToday;
-      const monthPrefix = localDay.slice(0, 7);
-      const metrics = computeWalletMetrics(w, transactions, localDay);
+      const walletToday = w.timeZone ? dayInZone(nowRef, w.timeZone) : validToday;
+      const monthPrefix = walletToday.slice(0, 7);
+      const metrics = computeWalletMetrics(w, transactions, walletToday);
 
       let monthExpenseMinor = 0;
       let monthIncomeMinor = 0;
       for (const tx of transactions) {
         if (tx.deletedAt !== null || tx.walletId !== w.id) continue;
-        const txDay = w.timeZone ? dayInZone(tx.occurredAt, w.timeZone) : tx.occurredAt.slice(0, 10);
+        if (tx.type === 'transfer' || isCashMovement(tx)) continue;
+        const txDay = localDay(tx);
         if (!txDay.startsWith(monthPrefix)) continue;
         if (tx.type === 'expense') monthExpenseMinor += tx.amountMinor;
-        if (tx.type === 'income' && tx.category !== 'Opening Balance') {
-          monthIncomeMinor += tx.amountMinor;
-        }
+        if (tx.type === 'income') monthIncomeMinor += tx.amountMinor;
       }
 
       return { metrics, monthExpenseMinor, monthIncomeMinor };

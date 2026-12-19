@@ -199,8 +199,12 @@ function Calculator() {
   const color = t.isDark ? '#A4F2BF' : '#08774A';
   const meta = details.walletId === w?.id ? details : blank(w?.id ?? '');
 
+  const prevWalletIdRef = useRef<string | undefined>(w?.id);
   useEffect(() => {
-    if (w && w.id !== details.walletId) edit(blank(w.id));
+    if (w && prevWalletIdRef.current && prevWalletIdRef.current !== w.id && details.walletId !== w.id) {
+      edit(blank(w.id));
+    }
+    prevWalletIdRef.current = w?.id;
   }, [w?.id, details.walletId, edit]);
 
   useEffect(() => {
@@ -422,7 +426,7 @@ function Calculator() {
       <View
         accessibilityLiveRegion="polite"
         style={{
-          height: receipt || message || limited || meta.category || meta.note ? 32 : 16,
+          minHeight: receipt ? 44 : message || limited || meta.category || meta.note ? 32 : 16,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,

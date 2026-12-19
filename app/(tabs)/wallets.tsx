@@ -1,6 +1,8 @@
 import {endOfMonth} from '@/domain/periods';
 import {
   defaultWalletCardConfig,
+  EXTRA_CURRENCIES,
+  PRIMARY_CURRENCIES,
   resolveWalletCardConfig,
   usePreferences,
   type WalletCardConfig,
@@ -43,17 +45,25 @@ import {
 } from '@/theme/walletColors';
 
 const WALLET_KINDS: readonly WalletKind[] = ['main', 'cash', 'bank', 'bkash', 'nagad', 'custom'];
-const CURRENCY_OPTIONS = ['BDT', 'USD', 'EUR', 'GBP'] as const;
 
 export default function WalletsScreen() {
   const theme = useSpendlyTheme();
   const {
-    value: { currency, walletColors, walletConfigs },
+    value: { currency, mask, walletColors, walletConfigs },
     save: savePrefs,
   } = usePreferences();
   const [newCurrency, setCurrency] = useState<string>(currency);
   const [newHasBudgetEnd, setNewHasBudgetEnd] = useState(true);
   const [newAccountNumber, setNewAccountNumber] = useState('');
+  const [editColorDraft, setEditColorDraft] = useState<WalletColorId | null>(null);
+  const [editCfgDraft, setEditCfgDraft] = useState<WalletCardConfig | null>(null);
+  const currencyOptions = React.useMemo(
+    () =>
+      Array.from(
+        new Set([currency, newCurrency, ...PRIMARY_CURRENCIES, ...EXTRA_CURRENCIES])
+      ).filter(Boolean),
+    [currency, newCurrency]
+  );
   React.useEffect(() => {
     setCurrency(currency);
   }, [currency]);
@@ -109,6 +119,8 @@ export default function WalletsScreen() {
     setEditCurrency(w.currencyCode);
     setEditStartDate(w.budgetStartDate);
     setEditEndDate(w.budgetEndDate);
+    setEditColorDraft(resolveWalletColor(w.id, w.kind, walletColors).id);
+    setEditCfgDraft(resolveWalletCardConfig(w.id, w.kind, walletConfigs));
     setEditWalletError(null);
   };
 
@@ -142,6 +154,25 @@ export default function WalletsScreen() {
         budgetStartDate: start,
         budgetEndDate: end,
       });
+      const prefPatch: Partial<{
+        walletColors: Record<string, WalletColorId>;
+        walletConfigs: Record<string, WalletCardConfig>;
+      }> = {};
+      if (editColorDraft) {
+        prefPatch.walletColors = { ...walletColors, [editingWallet.id]: editColorDraft };
+      }
+      if (editCfgDraft) {
+        prefPatch.walletConfigs = {
+          ...walletConfigs,
+          [editingWallet.id]: {
+            ...editCfgDraft,
+            accountNumber: editCfgDraft.accountNumber.trim().slice(0, 40),
+          },
+        };
+      }
+      if (prefPatch.walletColors || prefPatch.walletConfigs) {
+        savePrefs(prefPatch);
+      }
       setEditingWallet(null);
     } catch (err) {
       setEditWalletError(err instanceof Error ? err.message : 'Could not update wallet.');
@@ -440,12 +471,12 @@ export default function WalletsScreen() {
               </View>
 
               <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
-                {formatMinor(metrics.balanceMinor, w.currencyCode)}
+                {mask ? '••••' : formatMinor(metrics.balanceMinor, w.currencyCode)}
               </Text>
 
               <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
                 {cfg.hasBudgetEnd
-                  ? `${metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} · Daily budget ${formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, { hideZeroDecimals: true })}`
+                  ? `${metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} · Daily budget ${mask ? '••••' : formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, { hideZeroDecimals: true })}`
                   : `Balance tracker · ${w.currencyCode}`}
               </Text>
 
@@ -607,7 +638,7 @@ export default function WalletsScreen() {
               {Array.from(byCurrency.entries()).map(([curr, bucket]) => (
                 <View key={curr} style={{ gap: 4 }}>
                   <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
-                    {formatMinor(bucket.totalMinor, curr)}
+                    {mask ? '••••' : formatMinor(bucket.totalMinor, curr)}
                   </Text>
                   <View style={{ gap: 2 }}>
                     {bucket.items.map((it) => (
@@ -628,7 +659,7 @@ export default function WalletsScreen() {
                             fontVariant: ['tabular-nums'],
                           }}
                         >
-                          {formatMinor(it.balanceMinor, curr, { hideZeroDecimals: true })}
+                          {mask ? '••••' : formatMinor(it.balanceMinor, curr, { hideZeroDecimals: true })}
                         </Text>
                       </View>
                     ))}
@@ -661,17 +692,15 @@ export default function WalletsScreen() {
                   <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                     {WALLET_COLOR_IDS.map((cid) => {
                       const cTheme = WALLET_COLOR_THEMES[cid];
-                      const currentTheme = resolveWalletColor(
-                        editingWallet.id,
-                        editingWallet.kind,
-                        walletColors
-                      );
-                      const picked = currentTheme.id === cid;
+                      const picked =
+                        (editColorDraft ??
+                          resolveWalletColor(editingWallet.id, editingWallet.kind, walletColors).id) ===
+                        cid;
                       return (
                         <Pressable
                           key={cid}
                           accessibilityLabel={`Color ${cTheme.label}`}
-                          onPress={() => setWalletColor(editingWallet.id, cid)}
+                          onPress={() => setEditColorDraft(cid)}
                           style={{
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -747,7 +776,7 @@ export default function WalletsScreen() {
 
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Currency</Text>
               <View style={styles.kindRow}>
-                {CURRENCY_OPTIONS.map((code) => {
+                {Array.from(new Set([editCurrency, ...currencyOptions])).map((code) => {
                   const active = editCurrency === code;
                   return (
                     <Pressable
@@ -776,7 +805,10 @@ export default function WalletsScreen() {
               </View>
 
               {editingWallet ? (() => {
-                const editCfg = resolveWalletCardConfig(editingWallet.id, editingWallet.kind, walletConfigs);
+                const editCfg =
+                  editCfgDraft ?? resolveWalletCardConfig(editingWallet.id, editKind, walletConfigs);
+                const patchEditCfg = (patch: Partial<WalletCardConfig>) =>
+                  setEditCfgDraft({ ...editCfg, ...patch });
                 return (
                   <View style={{ gap: 10 }}>
                     <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
@@ -784,9 +816,7 @@ export default function WalletsScreen() {
                     </Text>
                     <TextInput
                       value={editCfg.accountNumber}
-                      onChangeText={(txt) =>
-                        updateWalletConfig(editingWallet.id, editingWallet.kind, { accountNumber: txt })
-                      }
+                      onChangeText={(txt) => patchEditCfg({ accountNumber: txt })}
                       placeholder="e.g. Bank A/C, bKash / Nagad / Rocket"
                       placeholderTextColor={theme.textMuted}
                       maxLength={40}
@@ -803,7 +833,7 @@ export default function WalletsScreen() {
                       <Switch
                         value={editCfg.hasBudgetEnd}
                         onValueChange={(v) =>
-                          updateWalletConfig(editingWallet.id, editingWallet.kind, {
+                          patchEditCfg({
                             hasBudgetEnd: v,
                             rightStat: v ? 'daily_budget' : editCfg.rightStat === 'daily_budget' ? 'month_income' : editCfg.rightStat,
                           })
@@ -824,9 +854,7 @@ export default function WalletsScreen() {
                         return (
                           <Pressable
                             key={val}
-                            onPress={() =>
-                              updateWalletConfig(editingWallet.id, editingWallet.kind, { leftStat: val })
-                            }
+                            onPress={() => patchEditCfg({ leftStat: val })}
                             style={[
                               styles.kindChip,
                               {
@@ -854,9 +882,7 @@ export default function WalletsScreen() {
                         return (
                           <Pressable
                             key={val}
-                            onPress={() =>
-                              updateWalletConfig(editingWallet.id, editingWallet.kind, { rightStat: val })
-                            }
+                            onPress={() => patchEditCfg({ rightStat: val })}
                             style={[
                               styles.kindChip,
                               {
@@ -1002,7 +1028,7 @@ export default function WalletsScreen() {
                 })}
               </View>
 
-              <View style={styles.kindRow}>{CURRENCY_OPTIONS.map(c=><Pressable accessibilityRole="button" key={c} onPress={()=>setCurrency(c)} style={{minHeight:48,padding:14,borderRadius:12,backgroundColor:c===newCurrency?theme.accent:theme.keyBg}}><Text style={{color:c===newCurrency?'white':theme.textPrimary}}>{c}</Text></Pressable>)}</View>
+              <View style={styles.kindRow}>{currencyOptions.map(c=><Pressable accessibilityRole="button" key={c} onPress={()=>setCurrency(c)} style={{minHeight:40,paddingHorizontal:12,paddingVertical:8,borderRadius:12,backgroundColor:c===newCurrency?theme.accent:theme.keyBg}}><Text style={{color:c===newCurrency?'white':theme.textPrimary,fontWeight:'700',fontSize:12}}>{c}</Text></Pressable>)}</View>
               <TextInput
                 value={name}
                 onChangeText={setName}

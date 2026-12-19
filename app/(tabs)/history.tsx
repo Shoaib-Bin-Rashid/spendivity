@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCatalog } from '@/components/CategoryEditor';
+import { usePreferences } from '@/components/Preferences';
 import { formatCategoryValue, getSubcategories, splitCategory } from '@/domain/categories';
 import { formatMinor, isoTimestampToLocalDate, isValidCalendarIsoDate } from '@/domain/money';
 import {
@@ -42,6 +43,9 @@ function minorToInputString(minor: number): string {
 export default function HistoryScreen() {
   const theme = useSpendlyTheme();
   const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
+  const {
+    value: { mask },
+  } = usePreferences();
   const { catalog, expenseNames, incomeNames } = useCatalog();
   const {
     user,
@@ -310,8 +314,9 @@ export default function HistoryScreen() {
                 },
               ]}
             >
-              {isTransfer ? '' : isIncome ? '+' : '-'}
-              {formatMinor(item.amountMinor, currency, { hideZeroDecimals: true })}
+              {mask
+                ? '••••'
+                : `${isTransfer ? '' : isIncome ? '+' : '-'}${formatMinor(item.amountMinor, currency, { hideZeroDecimals: true })}`}
             </Text>
             {!opening && !selection && (
               <View style={styles.rowActions}>
