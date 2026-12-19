@@ -22,7 +22,9 @@ export async function signInWithSupabaseOAuth(
 
   if (Platform.OS === 'web') {
     const redirectTo =
-      typeof window !== 'undefined' ? window.location.origin : undefined;
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/auth/callback`
+        : undefined;
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo },
