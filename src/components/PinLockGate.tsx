@@ -108,6 +108,9 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
         setIsActive(false);
         setInactiveCover(false);
         bioPrompting.current = false;
+        if (Platform.OS !== 'web') {
+          void LocalAuthentication.cancelAuthenticate().catch(() => undefined);
+        }
         check(false);
       } else if (state === 'active') {
         setIsActive(true);
@@ -137,22 +140,32 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       if (getRemainingLockoutSeconds(lockout, Date.now()) > 0) return;
       if (!manual && (bioPrompting.current || AppState.currentState !== 'active')) return;
 
-      // On manual tap, cancel any stale biometric session so the button ALWAYS works
+      // On manual tap, cancel any stale biometric session and wait briefly for AndroidX fragment detach
       if (manual && bioPrompting.current) {
         await LocalAuthentication.cancelAuthenticate().catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 120));
         bioPrompting.current = false;
       }
 
       bioPrompting.current = true;
       setError(null);
+      const authOptions: LocalAuthentication.LocalAuthenticationOptions = {
+        promptMessage: 'Unlock Spendly',
+        promptSubtitle: 'Touch the fingerprint sensor',
+        cancelLabel: 'Use PIN',
+        fallbackLabel: 'Use PIN',
+        biometricsSecurityLevel: 'weak',
+        disableDeviceFallback: true,
+        requireConfirmation: false,
+      };
       try {
-        const res = await LocalAuthentication.authenticateAsync({
-          promptMessage: 'Unlock Spendly',
-          cancelLabel: 'Use PIN',
-          fallbackLabel: 'Use PIN',
-          biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
-          disableDeviceFallback: Platform.OS === 'ios',
-        });
+        let res = await LocalAuthentication.authenticateAsync(authOptions);
+        // Recover automatically if native Android BiometricPrompt had a stale isAuthenticating flag
+        if (!res.success && res.error === 'app_cancel') {
+          await LocalAuthentication.cancelAuthenticate().catch(() => undefined);
+          await new Promise((r) => setTimeout(r, 160));
+          res = await LocalAuthentication.authenticateAsync(authOptions);
+        }
         if (res.success) {
           await clearPinLockout();
           setLockout(INITIAL_LOCKOUT_STATE);
@@ -160,10 +173,10 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
           setError(null);
           setLocked(false);
         } else if (res.error && res.error !== 'user_cancel' && res.error !== 'system_cancel') {
-          setError('Tap fingerprint again or enter 4-digit PIN');
+          setError('Touch fingerprint again or enter 4-digit PIN');
         }
       } catch {
-        setError('Tap fingerprint again or enter 4-digit PIN');
+        setError('Touch fingerprint again or enter 4-digit PIN');
       } finally {
         bioPrompting.current = false;
       }
@@ -189,7 +202,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       if (AppState.currentState === 'active') {
         void promptBiometric(false);
       }
-    }, 180);
+    }, 500);
     return () => clearTimeout(timer);
   }, [checked, locked, isActive, biometricUnlock, bioReady, remainingLockSec, bioTriggerCount, promptBiometric]);
 

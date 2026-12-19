@@ -222,10 +222,12 @@ export default function AnalyticsScreen() {
       }
       const res = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Verify fingerprint to enable biometric unlock',
+        promptSubtitle: 'Touch the fingerprint sensor',
         cancelLabel: 'Cancel',
         fallbackLabel: 'Use PIN',
-        biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
-        disableDeviceFallback: Platform.OS === 'ios',
+        biometricsSecurityLevel: 'weak',
+        disableDeviceFallback: true,
+        requireConfirmation: false,
       });
       if (res.success) {
         save({ biometricUnlock: true });
