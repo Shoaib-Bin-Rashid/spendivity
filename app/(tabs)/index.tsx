@@ -178,7 +178,7 @@ function Calculator() {
     width - inset.left - inset.right,
     height - inset.top - inset.bottom,
     wallets.length > 1,
-    showQuickCategories !== false ? 44 : 8
+    showQuickCategories !== false ? 26 : 4
   );
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { quickCategories } = useCatalog();
@@ -368,9 +368,17 @@ function Calculator() {
 
   const preview = result.ok && result.hasOperator && !limited;
   const overview = (
-    <View style={{ width: body, gap: 4 }}>
+    <View style={{ width: body, flexGrow: wide ? 0 : 1, gap: 6 }}>
       <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} />
-      <View style={{ minHeight: 68, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
+      <View
+        style={{
+          flex: wide ? 0 : 1,
+          minHeight: 76,
+          alignItems: 'flex-end',
+          justifyContent: 'flex-end',
+          paddingTop: 8,
+        }}
+      >
         <ScrollView
           ref={scroll}
           horizontal
@@ -413,7 +421,12 @@ function Calculator() {
       </View>
       <View
         accessibilityLiveRegion="polite"
-        style={{ height: 32, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+        style={{
+          height: receipt || message || limited || meta.category || meta.note ? 32 : 16,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+        }}
       >
         {receipt && !message && !limited ? (
           <Animated.View
@@ -467,14 +480,14 @@ function Calculator() {
   );
 
   const keypad = (
-    <View style={{ width: pad, gap }}>
+    <View style={{ width: pad, gap: gap + 1 }}>
       {showQuickCategories !== false ? (
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 5,
+            gap: 6,
             width: '100%',
             paddingBottom: 2,
           }}
@@ -497,7 +510,7 @@ function Calculator() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   paddingHorizontal: 4,
-                  paddingVertical: 6,
+                  paddingVertical: 8,
                   borderRadius: 999,
                   backgroundColor: active ? t.accent : t.keyBg,
                   borderWidth: 1,
@@ -509,7 +522,7 @@ function Calculator() {
                   adjustsFontSizeToFit
                   minimumFontScale={0.82}
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: '600',
                     color: active ? '#FFFFFF' : t.textSecondary,
                   }}
@@ -521,7 +534,15 @@ function Calculator() {
           })}
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: t.border }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          borderTopWidth: 1,
+          borderColor: t.border,
+          paddingTop: 4,
+          paddingBottom: 2,
+        }}
+      >
         {nav.map(([name, icon, url]) => (
           <Pressable
             key={name}
@@ -610,11 +631,12 @@ function Calculator() {
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          paddingVertical: 6,
+          paddingTop: 6,
+          paddingBottom: 10,
           alignItems: 'center',
           flexDirection: wide ? 'row' : 'column',
-          justifyContent: wide ? 'center' : 'space-between',
-          gap: wide ? 32 : 0,
+          justifyContent: wide ? 'center' : 'flex-end',
+          gap: wide ? 32 : 4,
         }}
       >
         {overview}
