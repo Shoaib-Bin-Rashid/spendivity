@@ -25,7 +25,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const rows = [
-  ['CLEAR', 'BACKSPACE', 'Note', '/'],
+  ['CLEAR', 'BACKSPACE', 'Transfer', '/'],
   ['7', '8', '9', '*'],
   ['4', '5', '6', '-'],
   ['1', '2', '3', '+'],
@@ -35,7 +35,7 @@ type Key = (typeof rows)[number][number];
 const labels: Partial<Record<Key, string>> = {
   CLEAR: 'AC',
   BACKSPACE: 'Backspace',
-  Note: 'Note and category',
+  Transfer: 'Transfer between wallets',
   '/': '÷',
   '*': '×',
   '-': '−',
@@ -119,9 +119,9 @@ const CalcKey = React.memo(function CalcKey({
           opacity: disabled ? 0.5 : 1,
         }}
       >
-        {k === 'BACKSPACE' || k === 'Note' ? (
+        {k === 'BACKSPACE' || k === 'Transfer' ? (
           <Ionicons
-            name={k === 'Note' ? 'document-text-outline' : 'backspace-outline'}
+            name={k === 'Transfer' ? 'swap-horizontal-outline' : 'backspace-outline'}
             size={size * 0.4}
             color={fg}
           />
@@ -183,7 +183,7 @@ function Calculator() {
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { quickCategories } = useCatalog();
   const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
-  const [sheet, show] = useState<'More' | 'Details' | null>(null);
+  const [sheet, show] = useState<'More' | 'Details' | 'Transfer' | null>(null);
 
   const [message, say] = useState('');
   const [receipt, notify] = useState<{ id: string; label: string } | null>(null);
@@ -318,8 +318,8 @@ function Calculator() {
       if (keyHaptics && Platform.OS !== 'web') {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
       }
-      if (key === 'Note') {
-        show('Details');
+      if (key === 'Transfer') {
+        show('Transfer');
         return;
       }
       if (key === 'CLEAR') edit(blank(w?.id ?? ''));
@@ -532,6 +532,48 @@ function Calculator() {
               </Pressable>
             );
           })}
+          {(() => {
+            const selectedMain = splitCategory(meta.category).main;
+            const customSelected = Boolean(selectedMain && !quickCategories.includes(selectedMain));
+            return (
+              <Pressable
+                key="quick-more"
+                accessibilityRole="button"
+                accessibilityLabel="More categories"
+                accessibilityState={{ selected: customSelected }}
+                onPress={() => {
+                  if (keyHaptics && Platform.OS !== 'web') {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                  }
+                  show('Details');
+                }}
+                style={{
+                  flex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 4,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                  backgroundColor: customSelected ? t.accent : t.keyBg,
+                  borderWidth: 1,
+                  borderColor: customSelected ? t.accent : 'transparent',
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: customSelected ? '#FFFFFF' : t.textSecondary,
+                  }}
+                >
+                  {customSelected ? selectedMain : 'More'}
+                </Text>
+              </Pressable>
+            );
+          })()}
         </View>
       ) : null}
       <View
@@ -586,7 +628,7 @@ function Calculator() {
                     : t.keyBg;
             const fg = action
               ? '#101010'
-              : key === 'Note' && (meta.category || meta.note || meta.occurredAt)
+              : key === 'Transfer'
                 ? color
                 : i === 3 || key === 'CLEAR'
                   ? color
@@ -645,6 +687,7 @@ function Calculator() {
       {sheet && (
         <HomeSheet
           amount={result.ok ? result.minor : 0}
+          expression={expr}
           initial={sheet}
           details={meta}
           close={() => show(null)}
@@ -652,6 +695,21 @@ function Calculator() {
             setActiveWalletId(v.walletId);
             edit(v);
             show(null);
+          }}
+          onTransferComplete={(tx, destName) => {
+            write('');
+            edit(blank(w.id));
+            say('');
+            const amtDisplay = mask
+              ? '••••'
+              : formatMinor(tx.amountMinor, w.currencyCode, { hideZeroDecimals: true });
+            notify({
+              id: tx.id,
+              label: `⇄ ${amtDisplay} · ${w.name} → ${destName}`,
+            });
+            if (haptics && Platform.OS !== 'web') {
+              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+            }
           }}
           load={(v) => {
             write(v);

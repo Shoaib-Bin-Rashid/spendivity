@@ -1,4 +1,5 @@
 import {EmailActions} from '@/components/EmailActions';
+import {GlobalDashboard} from '@/components/GlobalDashboard';
 import {readPlans,restoreKey} from '@/domain/restore';
 import {usePreferences} from '@/components/Preferences';
 import {PreferencesForm} from '@/components/Preferences';
@@ -80,6 +81,15 @@ export default function AnalyticsScreen() {
   } = useSpendly();
 
   const { section } = useLocalSearchParams<{ section?: string }>();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [insightsView, setInsightsView] = useState<'dashboard' | 'wallet'>(
+    section === 'dashboard' ? 'dashboard' : 'wallet'
+  );
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (section === 'dashboard') setInsightsView('dashboard');
+    else if (section === 'insights') setInsightsView('wallet');
+  }, [section]);
   const sectionTitle =
     section === 'account'
       ? 'Account & sync'
@@ -419,7 +429,7 @@ export default function AnalyticsScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.container}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable
             accessibilityRole="button"
@@ -430,10 +440,59 @@ export default function AnalyticsScreen() {
             <Ionicons name="arrow-back" size={24} color={theme.textPrimary} />
           </Pressable>
           <Text style={[styles.heading, { color: theme.textPrimary, flex: 1 }]}>
-            {sectionTitle || 'Insights · ' + (activeWallet?.name ?? 'Wallet')}
+            {sectionTitle ||
+              (insightsView === 'dashboard'
+                ? 'Financial Dashboard'
+                : 'Insights · ' + (activeWallet?.name ?? 'Wallet'))}
           </Text>
         </View>
         {!sectionTitle && (
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              borderWidth: 1,
+              borderRadius: 12,
+              padding: 3,
+              gap: 4,
+            }}
+          >
+            {([
+              ['dashboard', 'Global Dashboard'],
+              ['wallet', activeWallet?.name ?? 'Wallet'],
+            ] as const).map(([id, label]) => {
+              const active = insightsView === id;
+              return (
+                <Pressable
+                  key={id}
+                  accessibilityRole="button"
+                  onPress={() => setInsightsView(id)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 9,
+                    alignItems: 'center',
+                    backgroundColor: active ? theme.accent : 'transparent',
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: active ? '#FFFFFF' : theme.textSecondary,
+                      fontSize: 13,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+        {!sectionTitle && insightsView === 'dashboard' && <GlobalDashboard />}
+        {!sectionTitle && insightsView === 'wallet' && (
           <>
             {/* Time-Range Selector */}
             <View style={styles.rangeRow}>
@@ -886,6 +945,22 @@ export default function AnalyticsScreen() {
               style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
               <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Data & Account</Text>
+              <Pressable
+                onPress={() => router.setParams({ section: 'dashboard' })}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 10,
+                  borderBottomWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                  Global Financial Dashboard
+                </Text>
+                <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+              </Pressable>
               <Pressable
                 onPress={() => router.setParams({ section: 'export' })}
                 style={{

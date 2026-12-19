@@ -289,9 +289,9 @@ export default function HistoryScreen() {
               {item.note || categoryName(item.category)}
             </Text>
             <Text style={[styles.rowSub, { color: theme.textSecondary }]} numberOfLines={1}>
-              {categoryName(item.category)} ·{' '}
+              {item.note ? `${categoryName(item.category)} · ` : ''}
               {isTransfer
-                ? `${wallet?.name ?? 'Wallet'} -> ${targetWallet?.name ?? 'Wallet'}`
+                ? `${wallet?.name ?? 'Wallet'} → ${targetWallet?.name ?? 'Wallet'}`
                 : (wallet?.name ?? 'Wallet')}
             </Text>
             {item.expression ? (
@@ -603,7 +603,7 @@ export default function HistoryScreen() {
           >
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Edit Transaction
+                Transaction Details
               </Text>
 
               {editingTx?.type !== 'transfer' && (
@@ -656,103 +656,105 @@ export default function HistoryScreen() {
                 ]}
               />
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Category</Text>
-                {editingTx?.type !== 'transfer' && (
-                  <Pressable onPress={() => setEditCategory('')}>
-                    <Text style={{ color: actionText, fontSize: 12, fontWeight: '600' }}>
-                      Clear (Uncategorized)
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-              <TextInput
-                value={editCategory}
-                onChangeText={setEditCategory}
-                placeholder="Uncategorized"
-                placeholderTextColor={theme.textMuted}
-                maxLength={40}
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.surfaceElevated,
-                    color: theme.textPrimary,
-                    borderColor: theme.border,
-                  },
-                ]}
-              />
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6 }}
-              >
-                {suggestedCategories.map((cat) => {
-                  const active = parsedEditCat.main === cat;
-                  return (
-                    <Pressable
-                      key={cat}
-                      onPress={() => setEditCategory(active ? '' : cat)}
-                      style={[
-                        styles.catChip,
-                        {
-                          backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                          borderColor: active ? theme.accent : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: active ? '#FFFFFF' : theme.textSecondary,
-                          fontSize: 12,
-                          fontWeight: '600',
-                        }}
-                      >
-                        {cat}
+              {editingTx?.type !== 'transfer' ? (
+                <>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Category</Text>
+                    <Pressable onPress={() => setEditCategory('')}>
+                      <Text style={{ color: actionText, fontSize: 12, fontWeight: '600' }}>
+                        Clear (Uncategorized)
                       </Text>
                     </Pressable>
-                  );
-                })}
-              </ScrollView>
-              {editSubcategories.length > 0 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 6 }}
-                >
-                  {editSubcategories.map((sub) => {
-                    const active = parsedEditCat.sub === sub;
-                    return (
-                      <Pressable
-                        key={sub}
-                        onPress={() =>
-                          setEditCategory(
-                            active
-                              ? parsedEditCat.main
-                              : formatCategoryValue(parsedEditCat.main, sub)
-                          )
-                        }
-                        style={[
-                          styles.catChip,
-                          {
-                            backgroundColor: active ? theme.accent : theme.surface,
-                            borderColor: active ? theme.accent : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: active ? '#FFFFFF' : theme.textSecondary,
-                            fontSize: 11.5,
-                            fontWeight: '600',
-                          }}
+                  </View>
+                  <TextInput
+                    value={editCategory}
+                    onChangeText={setEditCategory}
+                    placeholder="Uncategorized"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={40}
+                    style={[
+                      styles.modalInput,
+                      {
+                        backgroundColor: theme.surfaceElevated,
+                        color: theme.textPrimary,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6 }}
+                  >
+                    {suggestedCategories.map((cat) => {
+                      const active = parsedEditCat.main === cat;
+                      return (
+                        <Pressable
+                          key={cat}
+                          onPress={() => setEditCategory(active ? '' : cat)}
+                          style={[
+                            styles.catChip,
+                            {
+                              backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                              borderColor: active ? theme.accent : theme.border,
+                            },
+                          ]}
                         >
-                          {sub}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )}
+                          <Text
+                            style={{
+                              color: active ? '#FFFFFF' : theme.textSecondary,
+                              fontSize: 12,
+                              fontWeight: '600',
+                            }}
+                          >
+                            {cat}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                  {editSubcategories.length > 0 && (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 6 }}
+                    >
+                      {editSubcategories.map((sub) => {
+                        const active = parsedEditCat.sub === sub;
+                        return (
+                          <Pressable
+                            key={sub}
+                            onPress={() =>
+                              setEditCategory(
+                                active
+                                  ? parsedEditCat.main
+                                  : formatCategoryValue(parsedEditCat.main, sub)
+                              )
+                            }
+                            style={[
+                              styles.catChip,
+                              {
+                                backgroundColor: active ? theme.accent : theme.surface,
+                                borderColor: active ? theme.accent : theme.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: active ? '#FFFFFF' : theme.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: '600',
+                              }}
+                            >
+                              {sub}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+                </>
+              ) : null}
 
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Note</Text>
               <TextInput

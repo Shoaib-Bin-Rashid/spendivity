@@ -1,4 +1,5 @@
 import { usePreferences } from '@/components/Preferences';
+import { evaluatePost } from '@/domain/calculator';
 import { dayInZone, instantInZone, wallTime } from '@/domain/calendar';
 import {
   category as categorySchema,
@@ -9,6 +10,8 @@ import {
   suggestCategory,
 } from '@/domain/categories';
 import { isReserved } from '@/domain/effects';
+import { formatMinor } from '@/domain/money';
+import { generateUuidV4, type Transaction } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,11 +37,12 @@ export type Details = { walletId: string; note: string; category: string; occurr
 const groups = [
   [
     'Money',
+    ['Financial Dashboard', 'stats-chart-outline'],
     ['Transfers', 'swap-horizontal-outline'],
     ['Budgets', 'pie-chart-outline'],
     ['Recurring payments', 'calendar-outline'],
     ['Goals', 'flag-outline'],
-    ['Debt and lending', 'people-outline'],
+    ['Lend & Borrow', 'people-outline'],
   ],
   [
     'Organize',
@@ -57,10 +61,11 @@ type Section =
   | 'Categories'
   | 'More'
   | 'Details'
+  | 'Transfer'
   | 'Goals'
   | 'Templates'
   | 'Recurring payments'
-  | 'Debt and lending';
+  | 'Lend & Borrow';
 
 export function HomeSheet({
   initial,
@@ -69,23 +74,44 @@ export function HomeSheet({
   close,
   load,
   amount,
+  expression,
+  onTransferComplete,
 }: {
   amount: number;
-  initial: 'Details' | 'More';
+  expression?: string;
+  initial: 'Details' | 'More' | 'Transfer';
   details: Details;
   apply: (v: Details) => void;
   close: () => void;
   load: (expr: string) => void;
+  onTransferComplete?: (tx: Transaction, destWalletName: string) => void;
 }) {
   const t = useSpendlyTheme();
   const {
     value: { reducedMotion },
   } = usePreferences();
-  const { wallets, transactions } = useSpendly();
+  const { wallets, transactions, addTransaction } = useSpendly();
   const insets = useSafeAreaInsets();
   const [section, set] = useState<Section>(initial);
   const [draft, change] = useState(details);
   const [error, fail] = useState('');
+  const sourceWallet = wallets.find((w) => w.id === draft.walletId) ?? wallets[0];
+  const sameCurrencyTargets = wallets.filter(
+    (w) => w.id !== sourceWallet?.id && w.currencyCode === sourceWallet?.currencyCode
+  );
+  const [transferToId, setTransferToId] = useState<string>(sameCurrencyTargets[0]?.id ?? '');
+  const [transferAmountText, setTransferAmountText] = useState<string>(() =>
+    amount > 0
+      ? formatMinor(amount, sourceWallet?.currencyCode ?? 'BDT', {
+          includeCurrency: false,
+          hideZeroDecimals: true,
+        }).replace(/,/g, '')
+      : ''
+  );
+  const [transferNote, setTransferNote] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const transferDraftId = useRef(generateUuidV4());
+  const transferLock = useRef(false);
   const date = details.occurredAt ? new Date(details.occurredAt) : new Date();
   const [when, setWhen] = useState(() =>
     wallTime(date.toISOString(), wallets.find((w) => w.id === details.walletId)?.timeZone)
@@ -125,6 +151,44 @@ export function HomeSheet({
         ? (instantInZone(when, prevWallet?.timeZone) ?? new Date().toISOString())
         : new Date().toISOString();
       setWhen(wallTime(refIso, nextWallet.timeZone));
+    }
+  }
+
+  async function commitTransfer() {
+    if (transferLock.current || !sourceWallet) return;
+    const dest = sameCurrencyTargets.find((w) => w.id === transferToId);
+    if (!dest) {
+      fail('Select a destination wallet in the same currency.');
+      return;
+    }
+    const evaluated = evaluatePost(transferAmountText);
+    if (!evaluated.ok) {
+      fail('Enter a valid transfer amount greater than zero.');
+      return;
+    }
+    transferLock.current = true;
+    setTransferring(true);
+    fail('');
+    try {
+      const tx = await addTransaction({
+        walletId: sourceWallet.id,
+        transferWalletId: dest.id,
+        type: 'transfer',
+        amountMinor: evaluated.minor,
+        expression: expression && amount === evaluated.minor ? expression : evaluated.cleanedExpression,
+        category: 'Transfer',
+        note: transferNote.trim(),
+        draftId: transferDraftId.current,
+      });
+      if (tx) {
+        onTransferComplete?.(tx, dest.name);
+        close();
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Could not complete transfer.');
+    } finally {
+      setTransferring(false);
+      transferLock.current = false;
     }
   }
 
@@ -292,7 +356,7 @@ export function HomeSheet({
                           label === 'Goals' ||
                           label === 'Templates' ||
                           label === 'Recurring payments' ||
-                          label === 'Debt and lending'
+                          label === 'Lend & Borrow'
                         ) {
                           return set(label);
                         }
@@ -304,11 +368,13 @@ export function HomeSheet({
                             pathname: '/analytics',
                             params: {
                               section:
-                                label === 'Settings'
-                                  ? 'settings'
-                                  : label === 'Export data'
-                                    ? 'export'
-                                    : 'account',
+                                label === 'Financial Dashboard'
+                                  ? 'dashboard'
+                                  : label === 'Settings'
+                                    ? 'settings'
+                                    : label === 'Export data'
+                                      ? 'export'
+                                      : 'account',
                             },
                           });
                         }
@@ -334,6 +400,132 @@ export function HomeSheet({
               ))
             ) : section === 'Categories' ? (
               <CategoryEditor />
+            ) : section === 'Transfer' ? (
+              <View style={{ gap: 12 }}>
+                <Text style={{ color: t.textSecondary, fontSize: 13 }}>
+                  Move money between wallets without counting it as income or expense.
+                </Text>
+
+                {/* From wallet */}
+                <View
+                  style={{
+                    backgroundColor: t.keyBg,
+                    borderRadius: 14,
+                    padding: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Text style={{ color: t.textSecondary, fontSize: 12.5, fontWeight: '600' }}>
+                    From
+                  </Text>
+                  <Text style={{ color: t.textPrimary, fontSize: 15, fontWeight: '700' }}>
+                    {sourceWallet ? `${sourceWallet.name} · ${sourceWallet.currencyCode}` : 'No wallet'}
+                  </Text>
+                </View>
+
+                {/* Amount */}
+                <View style={{ gap: 4 }}>
+                  <Text style={{ color: t.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    Amount ({sourceWallet?.currencyCode ?? 'BDT'})
+                  </Text>
+                  <TextInput
+                    accessibilityLabel="Transfer amount"
+                    keyboardType="decimal-pad"
+                    style={[input, { fontSize: 20, fontWeight: '700' }]}
+                    value={transferAmountText}
+                    onChangeText={setTransferAmountText}
+                    placeholder="0"
+                    placeholderTextColor={t.textMuted}
+                    maxLength={40}
+                  />
+                </View>
+
+                {/* Destination wallet */}
+                <View style={{ gap: 6 }}>
+                  <Text style={{ color: t.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    To destination wallet
+                  </Text>
+                  {sameCurrencyTargets.length === 0 ? (
+                    <View
+                      style={{
+                        backgroundColor: t.keyBg,
+                        borderRadius: 12,
+                        padding: 12,
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={{ color: t.textSecondary, fontSize: 13 }}>
+                        No other {sourceWallet?.currencyCode ?? ''} wallet available. Create another wallet first.
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          close();
+                          router.navigate('/wallets');
+                        }}
+                        style={{
+                          alignSelf: 'flex-start',
+                          backgroundColor: t.accent,
+                          paddingHorizontal: 14,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>
+                          Go to Wallets
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {sameCurrencyTargets.map((w) => {
+                        const active = transferToId === w.id;
+                        return (
+                          <Pressable
+                            key={w.id}
+                            accessibilityRole="button"
+                            onPress={() => setTransferToId(w.id)}
+                            style={{
+                              paddingHorizontal: 14,
+                              paddingVertical: 10,
+                              borderRadius: 12,
+                              backgroundColor: active ? t.accent : t.keyBg,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: active ? '#FFFFFF' : t.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: '700',
+                              }}
+                            >
+                              {active ? '✓ ' : ''}
+                              {w.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
+                {/* Optional note */}
+                <TextInput
+                  accessibilityLabel="Transfer note"
+                  style={input}
+                  value={transferNote}
+                  onChangeText={setTransferNote}
+                  placeholder="Optional note (e.g. ATM withdrawal)"
+                  placeholderTextColor={t.textMuted}
+                  maxLength={240}
+                />
+
+                {!!error && (
+                  <Text style={{ color: t.expense, fontSize: 13, fontWeight: '600' }}>{error}</Text>
+                )}
+              </View>
             ) : section === 'Details' ? (
               <>
                 <TextInput
@@ -688,6 +880,25 @@ export function HomeSheet({
             )}
           </ScrollView>
 
+          {section === 'Transfer' && sameCurrencyTargets.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={transferring}
+              onPress={() => void commitTransfer()}
+              style={{
+                backgroundColor: '#A4F2BF',
+                paddingVertical: 14,
+                borderRadius: 14,
+                marginTop: 8,
+                alignItems: 'center',
+                opacity: transferring ? 0.6 : 1,
+              }}
+            >
+              <Text style={{ color: '#101010', fontWeight: '700', fontSize: 15 }}>
+                {transferring ? 'Transferring…' : 'Confirm Transfer'}
+              </Text>
+            </Pressable>
+          )}
           {section === 'Details' && (
             <Pressable
               onPress={save}

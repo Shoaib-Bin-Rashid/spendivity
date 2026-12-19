@@ -34,7 +34,7 @@ it.each([[360,640,false],[412,915,true],[1024,768,true],[1440,900,false]])('rend
  expect(html).toContain('Tk 250');
  expect(html).toContain('Tk 300');
  expect(html).toContain('10 days left');
- expect([...html.matchAll(/data-testid="key-([^"]+)"/g)].map(x=>x[1])).toEqual(['CLEAR','BACKSPACE','Note','/','7','8','9','*','4','5','6','-','1','2','3','+','Income','0','.','Spend']);
+ expect([...html.matchAll(/data-testid="key-([^"]+)"/g)].map(x=>x[1])).toEqual(['CLEAR','BACKSPACE','Transfer','/','7','8','9','*','4','5','6','-','1','2','3','+','Income','0','.','Spend']);
  expect([...html.matchAll(/data-testid="nav-([^"]+)"/g)].map(x=>x[1])).toEqual(['History','Wallets','Insights','More']);
  data.entries.push({...entry,type:'expense',amountMinor:99000});
  const posted=render();
@@ -42,6 +42,6 @@ it.each([[360,640,false],[412,915,true],[1024,768,true],[1440,900,false]])('rend
  data.entries.pop();
  expect(render()).toContain('Tk 3,000');
  const sheet=renderToStaticMarkup(React.createElement(HomeSheet,{initial:'More',amount:0,details:{walletId:'w',note:'',category:''}}));
- for(const row of ['Transfers','Budgets','Recurring payments','Debt and lending','Goals','Categories','Templates','Export data','Account and sync','Settings'])expect(sheet).toContain(row);
+ for(const row of ['Financial Dashboard','Transfers','Budgets','Recurring payments','Lend &amp; Borrow','Goals','Categories','Templates','Export data','Account and sync','Settings'])expect(sheet).toContain(row);
  expect((dark?DARK_PALETTE:LIGHT_PALETTE).bg).toBe(dark?'#000000':'#FFFFFF');
 });

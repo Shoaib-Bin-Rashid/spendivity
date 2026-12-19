@@ -252,7 +252,7 @@ export function PreferencesForm() {
             ['mask', 'Hide amounts on wallet cards'],
             ['showEndDate', 'Show budget end date on badge'],
             ['showSpentToday', 'Show Spent Today on card'],
-            ['showAvgBudget', 'Show Avg Budget / Day on card'],
+            ['showAvgBudget', 'Show Daily Budget on card'],
             ['showQuickCategories', 'Show Quick Category bar on Home'],
             ['reducedMotion', 'Reduce animations (instant snap)'],
             ['showPace', 'Show pace and streak in Insights'],

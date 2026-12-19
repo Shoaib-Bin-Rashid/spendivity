@@ -18,7 +18,7 @@ import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
 
 interface ToolProps {
-  section: 'Goals' | 'Templates' | 'Recurring payments' | 'Debt and lending';
+  section: 'Goals' | 'Templates' | 'Recurring payments' | 'Lend & Borrow';
   onClose: () => void;
   onLoad: (expression: string) => void;
 }
@@ -27,8 +27,19 @@ const kinds = {
   Goals: 'goal',
   Templates: 'template',
   'Recurring payments': 'rule',
-  'Debt and lending': 'debt',
+  'Lend & Borrow': 'debt',
 } satisfies Record<ToolProps['section'], Plan['kind']>;
+
+function dueReminderLabel(dueIso: string, todayIso: string): { text: string; urgent: boolean } | null {
+  const dueMs = Date.parse(dueIso + 'T00:00:00Z');
+  const todayMs = Date.parse(todayIso + 'T00:00:00Z');
+  if (!Number.isFinite(dueMs) || !Number.isFinite(todayMs)) return null;
+  const diffDays = Math.round((dueMs - todayMs) / 86_400_000);
+  if (diffDays < 0) return { text: `Overdue by ${Math.abs(diffDays)}d`, urgent: true };
+  if (diffDays === 0) return { text: 'Due today', urgent: true };
+  if (diffDays <= 7) return { text: `Due in ${diffDays}d`, urgent: false };
+  return { text: `Due ${dueIso}`, urgent: false };
+}
 
 function decimal(minor: number) {
   return formatMinor(minor, 'BDT', { includeCurrency: false, hideZeroDecimals: true }).replace(
@@ -279,6 +290,44 @@ function Workspace({
           {error}
         </Text>
       )}
+      {kind === 'debt' && rows && rows.length > 0 && (() => {
+        let receivable = 0;
+        let payable = 0;
+        for (const r of rows) {
+          if (r.kind !== 'debt') continue;
+          const rem = outstanding(r);
+          if (r.direction === 'lent') receivable += rem;
+          else payable += rem;
+        }
+        return (
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: 8,
+              backgroundColor: theme.keyBg,
+              borderRadius: 14,
+              padding: 12,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 10.5, fontWeight: '700' }}>
+                RECEIVABLE (LENT)
+              </Text>
+              <Text style={{ color: theme.income, fontSize: 15, fontWeight: '700', marginTop: 2 }}>
+                {money(receivable)}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 10.5, fontWeight: '700' }}>
+                PAYABLE (BORROWED)
+              </Text>
+              <Text style={{ color: theme.expense, fontSize: 15, fontWeight: '700', marginTop: 2 }}>
+                {money(payable)}
+              </Text>
+            </View>
+          </View>
+        );
+      })()}
       {!rows ? (
         !error && <Text style={primary}>Loading…</Text>
       ) : editing ? (
@@ -400,39 +449,94 @@ function Workspace({
                     )}
                   </>
                 )}
-                {row.kind === 'debt' && (
-                  <>
-                    <Text style={secondary}>
-                      {row.direction} · {money(outstanding(row))} outstanding · Due {row.due}
-                    </Text>
-                    {row.payments.map((entry, i) => (
-                      <Text key={i} style={secondary}>
-                        {entry.date} · {money(entry.amount)} settled
+                {row.kind === 'debt' && (() => {
+                  const rem = outstanding(row);
+                  const settled = row.amount - rem;
+                  const reminder = rem > 0 ? dueReminderLabel(row.due, todayIso) : null;
+                  return (
+                    <>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        <View
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 999,
+                            backgroundColor: row.direction === 'lent' ? '#10B98122' : '#EF444422',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: '700',
+                              color: row.direction === 'lent' ? theme.income : theme.expense,
+                            }}
+                          >
+                            {row.direction === 'lent' ? 'Lent (Receivable)' : 'Borrowed (Payable)'}
+                          </Text>
+                        </View>
+                        {reminder && (
+                          <View
+                            style={{
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 999,
+                              backgroundColor: reminder.urgent ? '#EF444422' : theme.keyBg,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: '700',
+                                color: reminder.urgent ? theme.expense : theme.textSecondary,
+                              }}
+                            >
+                              {reminder.text}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={secondary}>
+                        Outstanding: {money(rem)} · Paid: {money(settled)} · Due {row.due}
                       </Text>
-                    ))}
-                    {outstanding(row) > 0 &&
-                      (paying === row.id ? (
-                        <>
-                          {field('Payment', payment, setPayment)}
-                          {button(
-                            'Confirm settlement',
-                            () =>
-                              void write(() => replace(settle(row, amountOf(payment), todayIso))),
-                            true,
-                          )}
-                        </>
-                      ) : (
-                        button(
-                          row.direction === 'lent' ? 'Record recovery' : 'Record repayment',
-                          () => {
-                            postId.current=generateUuidV4();
-                            setPaying(row.id);
-                            setPayment('');
-                          },
-                        )
-                      ))}
-                  </>
-                )}
+                      {row.payments.length > 0 && (
+                        <View style={{ gap: 2, paddingLeft: 8, borderLeftWidth: 2, borderColor: theme.border }}>
+                          {row.payments.map((entry, i) => (
+                            <Text key={i} style={secondary}>
+                              {entry.date} · {money(entry.amount)} settled
+                            </Text>
+                          ))}
+                        </View>
+                      )}
+                      {rem > 0 &&
+                        (paying === row.id ? (
+                          <>
+                            {field('Partial or full amount', payment, setPayment)}
+                            <View style={group}>
+                              {button(
+                                'Confirm settlement',
+                                () =>
+                                  void write(() => replace(settle(row, amountOf(payment), todayIso))),
+                                true,
+                              )}
+                              {button('Cancel', () => {
+                                setPaying('');
+                                setPayment('');
+                              })}
+                            </View>
+                          </>
+                        ) : (
+                          button(
+                            row.direction === 'lent' ? 'Record recovery' : 'Record repayment',
+                            () => {
+                              postId.current = generateUuidV4();
+                              setPaying(row.id);
+                              setPayment('');
+                            },
+                          )
+                        ))}
+                    </>
+                  );
+                })()}
                 <View style={group}>
                   {row.kind !== 'debt' && button('Edit', () => begin(row))}
                   {row.kind==='debt'&&outstanding(row)>0 ? null : confirm === row.id ? (

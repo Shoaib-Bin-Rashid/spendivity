@@ -30,7 +30,6 @@ export const DEFAULT_QUICK_CATEGORIES = [
   'Transport',
   'Shopping',
   'Bills',
-  'Personal',
 ] as const;
 
 export const CATEGORY_ICON_CHOICES = [
@@ -300,32 +299,34 @@ export function getQuickCategories(catalog: Catalog | undefined): string[] {
     catalog?.pinnedQuick && catalog.pinnedQuick.length > 0
       ? catalog.pinnedQuick
       : [...DEFAULT_QUICK_CATEGORIES];
-  const visible = source.filter((c) => !archived.has(c) && !isReserved(c));
-  return visible.length > 0 ? visible.slice(0, 5) : [...DEFAULT_QUICK_CATEGORIES];
+  const visible = source.filter((c) => c.length > 0 && !archived.has(c) && !isReserved(c));
+  return visible.length > 0 ? visible.slice(0, 4) : [...DEFAULT_QUICK_CATEGORIES];
 }
 
 export function getExpenseCategories(rows: readonly Transaction[], catalog: Catalog): string[] {
   const archived = new Set(catalog.archived);
   const fromRows = rows
     .filter((row) => row.type === 'expense' && !row.deletedAt)
-    .map((t) => splitCategory(t.category).main);
+    .map((t) => splitCategory(t.category).main)
+    .filter((c) => c.length > 0);
   return [
     ...new Set([...EXPENSE_CATEGORIES, ...catalog.custom, ...fromRows]),
-  ].filter((c) => !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
+  ].filter((c) => c.length > 0 && !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
 }
 
 export function getIncomeCategories(rows: readonly Transaction[], catalog: Catalog): string[] {
   const archived = new Set(catalog.archived);
   const fromRows = rows
     .filter((row) => row.type === 'income' && !row.deletedAt)
-    .map((t) => splitCategory(t.category).main);
+    .map((t) => splitCategory(t.category).main)
+    .filter((c) => c.length > 0);
   return [
     ...new Set([
       ...INCOME_CATEGORIES.filter((c) => !isReserved(c)),
       ...catalog.incomeCustom,
       ...fromRows,
     ]),
-  ].filter((c) => !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
+  ].filter((c) => c.length > 0 && !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
 }
 
 export function availableCategories(

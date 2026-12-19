@@ -194,8 +194,8 @@ export function CategoryEditor() {
       }
       next = current.filter((c) => c !== catName);
     } else {
-      if (current.length >= 5) {
-        fail('Max 5 quick categories pinned. Unpin one first.');
+      if (current.length >= 4) {
+        fail('Max 4 quick categories pinned (+ More slot). Unpin one first.');
         return;
       }
       next = [...current, catName];
@@ -301,7 +301,7 @@ export function CategoryEditor() {
         }}
       >
         <Text style={{ color: t.textSecondary, fontSize: 11, fontWeight: '700' }}>
-          PINNED QUICK CATEGORIES ({quickCategories.length}/5)
+          PINNED QUICK CATEGORIES ({quickCategories.length}/4 + More)
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {quickCategories.map((qc) => (

@@ -426,7 +426,13 @@ export default function WalletsScreen() {
                     </View>
                   ) : null}
                   {wallets.length > 1 ? (
-                    <Pressable onPress={() => confirmDeleteWallet(w.id, w.name)} hitSlop={8}>
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        confirmDeleteWallet(w.id, w.name);
+                      }}
+                      hitSlop={8}
+                    >
                       <Ionicons name="trash-outline" size={16} color={theme.textMuted} />
                     </Pressable>
                   ) : null}
@@ -544,6 +550,94 @@ export default function WalletsScreen() {
           );
         })}
         {allWallets.filter(w=>w.archived).map(w=><Pressable key={w.id} accessibilityRole="button" onPress={()=>void changeWallet(w,{archived:false})} style={{minHeight:48,padding:16,backgroundColor:theme.surface,borderRadius:16}}><Text style={{color:theme.textPrimary}}>Restore archived wallet · {w.name}</Text></Pressable>)}
+
+        {/* Read-only Total Overview (dynamically calculated per currency, excluded from calculator & transfers) */}
+        {wallets.length > 0 && (() => {
+          const byCurrency = new Map<string, { totalMinor: number; items: { id: string; name: string; balanceMinor: number }[] }>();
+          for (const w of wallets) {
+            const metrics = computeWalletMetrics(w, transactions, todayIso);
+            const bucket = byCurrency.get(w.currencyCode) ?? { totalMinor: 0, items: [] };
+            bucket.totalMinor += metrics.balanceMinor;
+            bucket.items.push({ id: w.id, name: w.name, balanceMinor: metrics.balanceMinor });
+            byCurrency.set(w.currencyCode, bucket);
+          }
+          return (
+            <View
+              style={[
+                styles.walletCard,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.border,
+                  borderStyle: 'dashed',
+                  marginTop: 4,
+                  gap: 10,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="layers-outline" size={18} color={theme.accent} />
+                  <View>
+                    <Text style={[styles.walletName, { color: theme.textPrimary }]}>
+                      Total Overview
+                    </Text>
+                    <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                      {wallets.length} active {wallets.length === 1 ? 'wallet' : 'wallets'} · Read-only summary
+                    </Text>
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.navigate({ pathname: '/analytics', params: { section: 'dashboard' } })
+                  }
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    backgroundColor: theme.surface,
+                  }}
+                >
+                  <Text style={{ color: theme.accent, fontSize: 12, fontWeight: '700' }}>
+                    Dashboard →
+                  </Text>
+                </Pressable>
+              </View>
+
+              {Array.from(byCurrency.entries()).map(([curr, bucket]) => (
+                <View key={curr} style={{ gap: 4 }}>
+                  <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
+                    {formatMinor(bucket.totalMinor, curr)}
+                  </Text>
+                  <View style={{ gap: 2 }}>
+                    {bucket.items.map((it) => (
+                      <View
+                        key={it.id}
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>{it.name}</Text>
+                        <Text
+                          style={{
+                            color: theme.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: '600',
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {formatMinor(it.balanceMinor, curr, { hideZeroDecimals: true })}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          );
+        })()}
       </ScrollView>
 
       {/* Edit Wallet Modal */}
