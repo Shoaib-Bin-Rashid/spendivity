@@ -107,6 +107,8 @@ export default function HistoryScreen() {
   const [selection, setSelection] = useState<Map<string, string> | null>(null);
   const [bulkName, setBulkName] = useState('');
   const [reviewMode, setReviewMode] = useState(false);
+  const [assigningChip, setAssigningChip] = useState<string | null>(null);
+  const quickAssignRef = useRef(false);
   const actionLock = useRef(false);
 
   const isUncategorizedReviewable = (tx: Transaction) =>
@@ -132,17 +134,27 @@ export default function HistoryScreen() {
   );
 
   const quickAssignCategory = async (tx: Transaction, nextCategory: string) => {
-    await runAction(async () => {
-      await updateTransaction(tx.id, {
-        amountMinor: tx.amountMinor,
-        walletId: tx.walletId,
-        expectedUpdatedAt: tx.updatedAt,
-        expression: tx.expression,
-        category: nextCategory,
-        note: tx.note,
-        occurredAt: tx.occurredAt,
+    if (quickAssignRef.current || actionLock.current) return;
+    quickAssignRef.current = true;
+    const chipKey = `${tx.id}:${nextCategory}`;
+    setAssigningChip(chipKey);
+    try {
+      await new Promise((r) => setTimeout(r, 110));
+      await runAction(async () => {
+        await updateTransaction(tx.id, {
+          amountMinor: tx.amountMinor,
+          walletId: tx.walletId,
+          expectedUpdatedAt: tx.updatedAt,
+          expression: tx.expression,
+          category: nextCategory,
+          note: tx.note,
+          occurredAt: tx.occurredAt,
+        });
       });
-    });
+    } finally {
+      quickAssignRef.current = false;
+      setAssigningChip((curr) => (curr === chipKey ? null : curr));
+    }
   };
 
   const toggleSelection = (tx: Transaction) => {
@@ -225,7 +237,8 @@ export default function HistoryScreen() {
     }
 
     const amountMinor = evaluated.minor;
-    const trimmedCat = editCategory.trim() || 'Uncategorized';
+    const trimmedCat =
+      editingTx.type === 'transfer' ? 'Transfer' : editCategory.trim() || 'Uncategorized';
     if (isReserved(trimmedCat)) {
       setEditError('Opening Balance is reserved.');
       return;
@@ -403,31 +416,50 @@ export default function HistoryScreen() {
               : (['Food', 'Transport', 'Shopping', 'Bills', 'Personal', 'Other'] as const)
             ).map((cat) => {
               const st = getCategoryStyle(cat, isIncome ? 'income' : 'expense', catalog);
+              const isSelected = assigningChip === `${item.id}:${cat}`;
               return (
                 <Pressable
                   key={cat}
                   accessibilityRole="button"
+                  disabled={assigningChip !== null}
                   onPress={() => void quickAssignCategory(item, cat)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    paddingHorizontal: 11,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    backgroundColor: theme.surfaceElevated,
-                    borderWidth: 1,
-                    borderColor: theme.border,
+                  style={({ pressed }) => {
+                    const active = pressed || isSelected;
+                    return {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 11,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: active ? theme.accent : theme.border,
+                      transform: [{ scale: pressed ? 0.95 : 1 }],
+                    };
                   }}
                 >
-                  <Ionicons
-                    name={st.icon as keyof typeof Ionicons.glyphMap}
-                    size={12.5}
-                    color={st.color}
-                  />
-                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '600' }}>
-                    {cat}
-                  </Text>
+                  {({ pressed }) => {
+                    const active = pressed || isSelected;
+                    return (
+                      <>
+                        <Ionicons
+                          name={st.icon as keyof typeof Ionicons.glyphMap}
+                          size={12.5}
+                          color={active ? '#FFFFFF' : st.color}
+                        />
+                        <Text
+                          style={{
+                            color: active ? '#FFFFFF' : theme.textPrimary,
+                            fontSize: 12,
+                            fontWeight: active ? '700' : '600',
+                          }}
+                        >
+                          {cat}
+                        </Text>
+                      </>
+                    );
+                  }}
                 </Pressable>
               );
             })}
@@ -854,6 +886,7 @@ export default function HistoryScreen() {
                     {wallets
                       .filter(
                         (w) =>
+                          (!w.archived || w.id === editingTx?.walletId) &&
                           w.currencyCode === walletMap.get(editingTx?.walletId ?? '')?.currencyCode,
                       )
                       .map((w) => {
@@ -927,7 +960,7 @@ export default function HistoryScreen() {
                     <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
                       Category ·{' '}
                       <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                        {editCategory.trim() || 'Uncategorized'}
+                        {categoryName(editCategory.trim())}
                       </Text>
                     </Text>
                     {editCategory.trim() && editCategory.trim() !== 'Uncategorized' ? (

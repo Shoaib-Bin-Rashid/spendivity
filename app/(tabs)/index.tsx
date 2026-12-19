@@ -231,7 +231,7 @@ function Calculator() {
     }
     const afterBalance = activeMetrics.balanceMinor - result.minor;
     const balanceText = formatMinor(afterBalance, w.currencyCode, { hideZeroDecimals: true });
-    if (activeWalletCfg?.hasBudgetEnd) {
+    if (activeWalletCfg?.hasBudgetEnd && !activeMetrics.isPeriodEnded) {
       const afterDaily = Math.round(
         Math.max(0, afterBalance) / Math.max(1, activeMetrics.remainingDays)
       );

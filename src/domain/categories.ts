@@ -306,18 +306,25 @@ export function getQuickCategories(catalog: Catalog | undefined): string[] {
 export function getExpenseCategories(rows: readonly Transaction[], catalog: Catalog): string[] {
   const archived = new Set(catalog.archived);
   const fromRows = rows
-    .filter((row) => row.type === 'expense' && !row.deletedAt)
+    .filter((row) => row.type === 'expense' && !row.deletedAt && !isReserved(row.category))
     .map((t) => splitCategory(t.category).main)
     .filter((c) => c.length > 0);
   return [
     ...new Set([...EXPENSE_CATEGORIES, ...catalog.custom, ...fromRows]),
-  ].filter((c) => c.length > 0 && !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
+  ].filter(
+    (c) =>
+      c.length > 0 &&
+      !isReserved(c) &&
+      !archived.has(c) &&
+      c !== 'Uncategorized' &&
+      c !== 'General'
+  );
 }
 
 export function getIncomeCategories(rows: readonly Transaction[], catalog: Catalog): string[] {
   const archived = new Set(catalog.archived);
   const fromRows = rows
-    .filter((row) => row.type === 'income' && !row.deletedAt)
+    .filter((row) => row.type === 'income' && !row.deletedAt && !isReserved(row.category))
     .map((t) => splitCategory(t.category).main)
     .filter((c) => c.length > 0);
   return [
@@ -326,7 +333,14 @@ export function getIncomeCategories(rows: readonly Transaction[], catalog: Catal
       ...catalog.incomeCustom,
       ...fromRows,
     ]),
-  ].filter((c) => c.length > 0 && !isReserved(c) && !archived.has(c) && c !== 'Uncategorized');
+  ].filter(
+    (c) =>
+      c.length > 0 &&
+      !isReserved(c) &&
+      !archived.has(c) &&
+      c !== 'Uncategorized' &&
+      c !== 'General'
+  );
 }
 
 export function availableCategories(

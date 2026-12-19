@@ -20,7 +20,7 @@ interface StoredPinRecord {
 
 const LockoutSchema = z.object({
   failedAttempts: z.number().int().min(0),
-  lockedUntilMs: z.number().int().min(0),
+  lockedUntilMs: z.number().int().min(0).nullable(),
 });
 
 async function readKey(key: string): Promise<string | null> {

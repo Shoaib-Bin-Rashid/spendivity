@@ -26,6 +26,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getSyncMeta } from '@/data/sqlite';
 import { computeWalletMetrics } from '@/domain/ledger';
 import {
   addDaysToIsoDate,
@@ -34,6 +35,7 @@ import {
   parseAmountToMinor,
   toLocalIsoDate,
 } from '@/domain/money';
+import { outstanding, PlanningSchema } from '@/domain/planning';
 import { WALLET_KIND_LABELS, type Wallet, type WalletKind } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
@@ -68,6 +70,7 @@ export default function WalletsScreen() {
     setCurrency(currency);
   }, [currency]);
   const {
+    user,
     todayIso,
     wallets,allWallets,
     transactions,
@@ -79,6 +82,43 @@ export default function WalletsScreen() {
     deleteWallet,
     addTransaction,
   } = useSpendly();
+
+  const [debtByCurrency, setDebtByCurrency] = useState<
+    Record<string, { receivables: number; payables: number }>
+  >({});
+
+  React.useEffect(() => {
+    let alive = true;
+    const owner = user?.id ?? 'guest';
+    async function loadDebts() {
+      const map: Record<string, { receivables: number; payables: number }> = {};
+      for (const w of wallets) {
+        const key = ['plans_v1', owner, w.id, w.currencyCode, 'debt'].join('_');
+        try {
+          const raw = await getSyncMeta(key);
+          if (!raw) continue;
+          const parsed = PlanningSchema.safeParse(JSON.parse(raw));
+          if (!parsed.success) continue;
+          const bucket = map[w.currencyCode] ?? { receivables: 0, payables: 0 };
+          for (const plan of parsed.data) {
+            if (plan.kind !== 'debt') continue;
+            const rem = outstanding(plan);
+            if (rem <= 0) continue;
+            if (plan.direction === 'lent') bucket.receivables += rem;
+            else bucket.payables += rem;
+          }
+          map[w.currencyCode] = bucket;
+        } catch {
+          // Ignore malformed local plan
+        }
+      }
+      if (alive) setDebtByCurrency(map);
+    }
+    void loadDebts();
+    return () => {
+      alive = false;
+    };
+  }, [user?.id, wallets, transactions.length]);
 
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
   const [editName, setEditName] = useState('');
@@ -698,37 +738,96 @@ export default function WalletsScreen() {
                 </Pressable>
               </View>
 
-              {Array.from(byCurrency.entries()).map(([curr, bucket]) => (
-                <View key={curr} style={{ gap: 4 }}>
-                  <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
-                    {mask ? '••••' : formatMinor(bucket.totalMinor, curr)}
-                  </Text>
-                  <View style={{ gap: 2 }}>
-                    {bucket.items.map((it) => (
-                      <View
-                        key={it.id}
-                        style={{
-                          flexDirection: 'row',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>{it.name}</Text>
-                        <Text
+              {Array.from(byCurrency.entries()).map(([curr, bucket]) => {
+                const debt = debtByCurrency[curr] ?? { receivables: 0, payables: 0 };
+                const hasDebt = debt.receivables > 0 || debt.payables > 0;
+                const netOwnMinor = bucket.totalMinor + debt.receivables - debt.payables;
+                return (
+                  <View key={curr} style={{ gap: 6 }}>
+                    <View>
+                      <Text style={{ color: theme.textMuted, fontSize: 10.5, fontWeight: '700' }}>
+                        TOTAL WALLET CASH · {curr}
+                      </Text>
+                      <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
+                        {mask ? '••••' : formatMinor(bucket.totalMinor, curr)}
+                      </Text>
+                    </View>
+                    <View style={{ gap: 2 }}>
+                      {bucket.items.map((it) => (
+                        <View
+                          key={it.id}
                           style={{
-                            color: theme.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: '600',
-                            fontVariant: ['tabular-nums'],
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
                           }}
                         >
-                          {mask ? '••••' : formatMinor(it.balanceMinor, curr, { hideZeroDecimals: true })}
-                        </Text>
+                          <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>{it.name}</Text>
+                          <Text
+                            style={{
+                              color: theme.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: '600',
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {mask ? '••••' : formatMinor(it.balanceMinor, curr, { hideZeroDecimals: true })}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    {hasDebt ? (
+                      <View
+                        style={{
+                          borderTopWidth: 1,
+                          borderColor: theme.border,
+                          paddingTop: 8,
+                          marginTop: 2,
+                          gap: 4,
+                        }}
+                      >
+                        {debt.receivables > 0 ? (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>
+                              Receivable (Lent)
+                            </Text>
+                            <Text style={{ color: theme.income, fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                              +{mask ? '••••' : formatMinor(debt.receivables, curr, { hideZeroDecimals: true })}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {debt.payables > 0 ? (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>
+                              Payable (Borrowed)
+                            </Text>
+                            <Text style={{ color: theme.expense, fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                              −{mask ? '••••' : formatMinor(debt.payables, curr, { hideZeroDecimals: true })}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            paddingTop: 4,
+                            borderTopWidth: 1,
+                            borderColor: theme.border,
+                          }}
+                        >
+                          <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                            Net Own Money
+                          </Text>
+                          <Text style={{ color: theme.textPrimary, fontSize: 13.5, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                            {mask ? '••••' : formatMinor(netOwnMinor, curr, { hideZeroDecimals: true })}
+                          </Text>
+                        </View>
                       </View>
-                    ))}
+                    ) : null}
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           );
         })()}

@@ -2,7 +2,7 @@ import { resolveWalletCardConfig, usePreferences } from '@/components/Preference
 import { getSyncMeta } from '@/data/sqlite';
 import { localDay } from '@/domain/calendar';
 import { getCategoryStyle, splitCategory } from '@/domain/categories';
-import { isCashMovement } from '@/domain/effects';
+import { isReserved } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
 import { addDaysToIsoDate, formatMinor } from '@/domain/money';
 import { outstanding, PlanningSchema } from '@/domain/planning';
@@ -128,13 +128,16 @@ export function GlobalDashboard() {
     }).start();
   }, [reducedMotion, fade]);
 
+  const activeFilter =
+    walletFilter === 'all' || wallets.some((w) => w.id === walletFilter) ? walletFilter : 'all';
+
   useEffect(() => {
     let active = true;
     const owner = user?.id ?? 'guest';
     async function loadDebts() {
       const map: Record<string, { receivables: number; payables: number }> = {};
       const targetWallets =
-        walletFilter === 'all' ? wallets : wallets.filter((w) => w.id === walletFilter);
+        activeFilter === 'all' ? wallets : wallets.filter((w) => w.id === activeFilter);
       for (const w of targetWallets) {
         const key = ['plans_v1', owner, w.id, w.currencyCode, 'debt'].join('_');
         try {
@@ -161,7 +164,7 @@ export function GlobalDashboard() {
     return () => {
       active = false;
     };
-  }, [user?.id, wallets, walletFilter, transactions.length]);
+  }, [user?.id, wallets, activeFilter, transactions.length]);
 
   const startDateCutoff = useMemo(() => {
     if (range === '7d') return addDaysToIsoDate(todayIso, -6);
@@ -172,7 +175,7 @@ export function GlobalDashboard() {
 
   const summaries = useMemo<CurrencySummary[]>(() => {
     const scopedWallets =
-      walletFilter === 'all' ? wallets : wallets.filter((w) => w.id === walletFilter);
+      activeFilter === 'all' ? wallets : wallets.filter((w) => w.id === activeFilter);
     const byCurr = new Map<string, typeof wallets>();
     for (const w of scopedWallets) {
       const list = byCurr.get(w.currencyCode) ?? [];
@@ -194,7 +197,7 @@ export function GlobalDashboard() {
         const m = computeWalletMetrics(w, transactions, todayIso);
         totalBalanceMinor += m.balanceMinor;
         const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
-        if (cfg.hasBudgetEnd) {
+        if (cfg.hasBudgetEnd && !m.isPeriodEnded) {
           budgetedCount += 1;
           totalDailyBudgetMinor += Math.max(0, m.avgDailyBudgetMinor);
           todaySpentMinor += m.todayExpenseMinor;
@@ -226,7 +229,7 @@ export function GlobalDashboard() {
       for (const tx of transactions) {
         if (tx.deletedAt !== null || !walletIds.has(tx.walletId)) continue;
         // Strictly exclude transfers, opening balance, balance adjustments, and loan principal/repayments
-        if (tx.type === 'transfer' || isCashMovement(tx)) continue;
+        if (tx.type === 'transfer' || isReserved(tx.category)) continue;
 
         const txDay = localDay(tx);
         const txMonth = txDay.slice(0, 7);
@@ -317,7 +320,7 @@ export function GlobalDashboard() {
         expenseCategories,
       };
     });
-  }, [wallets, walletFilter, transactions, todayIso, walletConfigs, walletColors, debtByCurrency, startDateCutoff]);
+  }, [wallets, activeFilter, transactions, todayIso, walletConfigs, walletColors, debtByCurrency, startDateCutoff]);
 
   const fmt = (minor: number, curr: string) =>
     mask ? '••••' : formatMinor(minor, curr, { hideZeroDecimals: true });

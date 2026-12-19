@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as LocalAuthentication from 'expo-local-authentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePreferences } from '@/components/Preferences';
 import {
@@ -48,8 +48,16 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
   const [unavailable, fail] = useState(false);
   const verifying = useRef(false);
   const bioPrompting = useRef(false);
+  const bioReqId = useRef(0);
   const autoPromptedForLockRef = useRef(false);
   const generation = useRef(0);
+
+  // Trap Android hardware Back button while locked so underlying Stack cannot navigate
+  useEffect(() => {
+    if (!locked || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [locked]);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -87,6 +95,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
             setLockout(persistedLockout);
             setNowMs(Date.now());
             setLocked(enabled);
+            setInactiveCover(false);
             setChecked(true);
           }
         })
@@ -106,7 +115,8 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
         setInactiveCover(true);
       } else if (state === 'background') {
         setIsActive(false);
-        setInactiveCover(false);
+        setInactiveCover(true);
+        bioReqId.current += 1;
         bioPrompting.current = false;
         if (Platform.OS !== 'web') {
           void LocalAuthentication.cancelAuthenticate().catch(() => undefined);
@@ -140,10 +150,12 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       if (getRemainingLockoutSeconds(lockout, Date.now()) > 0) return;
       if (!manual && (bioPrompting.current || AppState.currentState !== 'active')) return;
 
-      // On manual tap, cancel any stale biometric session and wait briefly for AndroidX fragment detach
+      // On manual tap, invalidate any prior biometric request and cancel native prompt
+      const reqId = ++bioReqId.current;
       if (manual && bioPrompting.current) {
         await LocalAuthentication.cancelAuthenticate().catch(() => undefined);
         await new Promise((r) => setTimeout(r, 120));
+        if (reqId !== bioReqId.current) return;
         bioPrompting.current = false;
       }
 
@@ -160,12 +172,19 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       };
       try {
         let res = await LocalAuthentication.authenticateAsync(authOptions);
-        // Recover automatically if native Android BiometricPrompt had a stale isAuthenticating flag
-        if (!res.success && res.error === 'app_cancel') {
+        // Recover automatically only for the latest foreground request if native flag was stale
+        if (
+          reqId === bioReqId.current &&
+          !res.success &&
+          res.error === 'app_cancel' &&
+          AppState.currentState === 'active'
+        ) {
           await LocalAuthentication.cancelAuthenticate().catch(() => undefined);
           await new Promise((r) => setTimeout(r, 160));
+          if (reqId !== bioReqId.current || AppState.currentState !== 'active') return;
           res = await LocalAuthentication.authenticateAsync(authOptions);
         }
+        if (reqId !== bioReqId.current) return;
         if (res.success) {
           await clearPinLockout();
           setLockout(INITIAL_LOCKOUT_STATE);
@@ -176,9 +195,13 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
           setError('Touch fingerprint again or enter 4-digit PIN');
         }
       } catch {
-        setError('Touch fingerprint again or enter 4-digit PIN');
+        if (reqId === bioReqId.current) {
+          setError('Touch fingerprint again or enter 4-digit PIN');
+        }
       } finally {
-        bioPrompting.current = false;
+        if (reqId === bioReqId.current) {
+          bioPrompting.current = false;
+        }
       }
     },
     [biometricUnlock, lockout]
@@ -299,6 +322,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
 
       {locked ? (
         <SafeAreaView
+          accessibilityViewIsModal
           style={[
             StyleSheet.absoluteFill,
             styles.safe,
