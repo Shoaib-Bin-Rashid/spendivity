@@ -19,6 +19,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useCatalog } from '@/components/CategoryEditor';
+import { formatCategoryValue, getSubcategories, splitCategory } from '@/domain/categories';
 import { formatMinor, isoTimestampToLocalDate, isValidCalendarIsoDate } from '@/domain/money';
 import {
   EXPENSE_CATEGORIES,
@@ -40,6 +42,7 @@ function minorToInputString(minor: number): string {
 export default function HistoryScreen() {
   const theme = useSpendlyTheme();
   const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
+  const { catalog, expenseNames, incomeNames } = useCatalog();
   const {
     user,
     todayIso,
@@ -352,8 +355,17 @@ export default function HistoryScreen() {
     editingTx?.type === 'transfer'
       ? (['Transfer'] as const)
       : editingTx?.type === 'income'
-        ? INCOME_CATEGORIES.filter((c) => !isReserved(c))
-        : EXPENSE_CATEGORIES;
+        ? incomeNames
+        : expenseNames;
+  const parsedEditCat = splitCategory(editCategory);
+  const editSubcategories =
+    editingTx?.type !== 'transfer' && parsedEditCat.main
+      ? getSubcategories(
+          parsedEditCat.main,
+          editingTx?.type === 'income' ? 'income' : 'expense',
+          catalog
+        )
+      : [];
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
@@ -644,11 +656,20 @@ export default function HistoryScreen() {
                 ]}
               />
 
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Category</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Category</Text>
+                {editingTx?.type !== 'transfer' && (
+                  <Pressable onPress={() => setEditCategory('')}>
+                    <Text style={{ color: actionText, fontSize: 12, fontWeight: '600' }}>
+                      Clear (Uncategorized)
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
               <TextInput
                 value={editCategory}
                 onChangeText={setEditCategory}
-                placeholder="Category"
+                placeholder="Uncategorized"
                 placeholderTextColor={theme.textMuted}
                 maxLength={40}
                 style={[
@@ -666,11 +687,11 @@ export default function HistoryScreen() {
                 contentContainerStyle={{ gap: 6 }}
               >
                 {suggestedCategories.map((cat) => {
-                  const active = editCategory === cat;
+                  const active = parsedEditCat.main === cat;
                   return (
                     <Pressable
                       key={cat}
-                      onPress={() => setEditCategory(cat)}
+                      onPress={() => setEditCategory(active ? '' : cat)}
                       style={[
                         styles.catChip,
                         {
@@ -692,6 +713,46 @@ export default function HistoryScreen() {
                   );
                 })}
               </ScrollView>
+              {editSubcategories.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6 }}
+                >
+                  {editSubcategories.map((sub) => {
+                    const active = parsedEditCat.sub === sub;
+                    return (
+                      <Pressable
+                        key={sub}
+                        onPress={() =>
+                          setEditCategory(
+                            active
+                              ? parsedEditCat.main
+                              : formatCategoryValue(parsedEditCat.main, sub)
+                          )
+                        }
+                        style={[
+                          styles.catChip,
+                          {
+                            backgroundColor: active ? theme.accent : theme.surface,
+                            borderColor: active ? theme.accent : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: active ? '#FFFFFF' : theme.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: '600',
+                          }}
+                        >
+                          {sub}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
 
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Note</Text>
               <TextInput

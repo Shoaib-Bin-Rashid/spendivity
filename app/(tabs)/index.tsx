@@ -1,8 +1,10 @@
+import { useCatalog } from '@/components/CategoryEditor';
 import { useDraft } from '@/components/DraftMemory';
 import { HomeSheet, type Details } from '@/components/HomeSheet';
 import { usePreferences } from '@/components/Preferences';
 import { WalletRail } from '@/components/WalletRail';
 import { evaluatePost } from '@/domain/calculator';
+import { splitCategory } from '@/domain/categories';
 import { formatMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { homeLayout } from '@/theme/homeLayout';
@@ -44,7 +46,6 @@ const nav = [
   ['Insights', 'bar-chart-outline', '/analytics'],
   ['More', 'ellipsis-horizontal', null],
 ] as const;
-const QUICK_CATEGORIES = ['Food', 'Transport', 'Shopping', 'Bills', 'Personal'] as const;
 const errors = {
   empty: 'Enter an amount',
   invalid: 'Finish the calculation',
@@ -180,6 +181,7 @@ function Calculator() {
     showQuickCategories !== false ? 44 : 8
   );
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
+  const { quickCategories } = useCatalog();
   const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
   const [sheet, show] = useState<'More' | 'Details' | null>(null);
 
@@ -467,14 +469,18 @@ function Calculator() {
   const keypad = (
     <View style={{ width: pad, gap }}>
       {showQuickCategories !== false ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 7, paddingHorizontal: 2, paddingBottom: 2 }}
-          style={{ flexGrow: 0 }}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 5,
+            width: '100%',
+            paddingBottom: 2,
+          }}
         >
-          {QUICK_CATEGORIES.map((cat) => {
-            const active = meta.category === cat;
+          {quickCategories.map((cat) => {
+            const active = splitCategory(meta.category).main === cat;
             return (
               <Pressable
                 key={cat}
@@ -487,7 +493,10 @@ function Calculator() {
                   edit({ ...meta, category: active ? '' : cat });
                 }}
                 style={{
-                  paddingHorizontal: 13,
+                  flex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 4,
                   paddingVertical: 6,
                   borderRadius: 999,
                   backgroundColor: active ? t.accent : t.keyBg,
@@ -496,8 +505,11 @@ function Calculator() {
                 }}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
                   style={{
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: '600',
                     color: active ? '#FFFFFF' : t.textSecondary,
                   }}
@@ -507,7 +519,7 @@ function Calculator() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       ) : null}
       <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: t.border }}>
         {nav.map(([name, icon, url]) => (

@@ -1,6 +1,13 @@
 import { usePreferences } from '@/components/Preferences';
 import { dayInZone, instantInZone, wallTime } from '@/domain/calendar';
-import { suggestCategory } from '@/domain/categories';
+import {
+  category as categorySchema,
+  formatCategoryValue,
+  getCategoryStyle,
+  getSubcategories,
+  splitCategory,
+  suggestCategory,
+} from '@/domain/categories';
 import { isReserved } from '@/domain/effects';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
@@ -138,8 +145,55 @@ export function HomeSheet({
   }
 
   const dismiss = () => (section === initial ? close() : set(initial));
-  const { names: categories } = useCatalog();
+  const {
+    names: categories,
+    expenseNames,
+    incomeNames,
+    quickCategories,
+    catalog,
+    saveCatalogOnly,
+  } = useCatalog();
+  const [catTab, setCatTab] = useState<'expense' | 'income'>(() => {
+    const main = splitCategory(details.category).main;
+    return main && incomeNames.includes(main) && !expenseNames.includes(main)
+      ? 'income'
+      : 'expense';
+  });
+  const [addingCustom, setAddingCustom] = useState(false);
+  const [customInput, setCustomInput] = useState('');
   const suggestion = suggestCategory(transactions, draft.walletId, draft.note, amount);
+  const parsedDraftCat = splitCategory(draft.category);
+  const activeMainCat = parsedDraftCat.main;
+  const activeSubCat = parsedDraftCat.sub;
+  const activeSubList = activeMainCat ? getSubcategories(activeMainCat, catTab, catalog) : [];
+  const visibleAllCategories = catTab === 'expense' ? expenseNames : incomeNames;
+
+  async function handleCreateCustomCategory() {
+    const parsed = categorySchema.safeParse(customInput);
+    if (!parsed.success) {
+      fail('Enter a valid non-reserved category name.');
+      return;
+    }
+    const nextName = parsed.data;
+    const updated = {
+      ...catalog,
+      custom: catTab === 'expense' ? [...new Set([...catalog.custom, nextName])] : catalog.custom,
+      incomeCustom:
+        catTab === 'income'
+          ? [...new Set([...catalog.incomeCustom, nextName])]
+          : catalog.incomeCustom,
+      archived: catalog.archived.filter((c) => c !== nextName),
+    };
+    try {
+      await saveCatalogOnly(updated);
+      change({ ...draft, category: nextName });
+      setCustomInput('');
+      setAddingCustom(false);
+      fail('');
+    } catch {
+      fail('Could not create custom category.');
+    }
+  }
 
   const sheetTranslateY = progress.interpolate({
     inputRange: [0, 1],
@@ -306,51 +360,285 @@ export function HomeSheet({
                     </Text>
                   </Pressable>
                 )}
-                <TextInput
-                  accessibilityLabel="Category"
-                  style={input}
-                  value={draft.category}
-                  placeholder="Uncategorized"
-                  placeholderTextColor={t.textMuted}
-                  maxLength={40}
-                  onChangeText={(category) => change({ ...draft, category })}
-                />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 7, paddingVertical: 2 }}
-                >
-                  {Array.from(categories)
-                    .filter((c) => !isReserved(c))
-                    .slice(0, 24)
-                    .map((c) => {
-                      const active = draft.category === c;
+                {/* Select category section */}
+                <View style={{ gap: 10 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Text style={{ color: t.textPrimary, fontSize: 15, fontWeight: '700' }}>
+                      Select category
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => change({ ...draft, category: '' })}
+                      style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                    >
+                      <Text
+                        style={{
+                          color: draft.category ? t.accent : t.textMuted,
+                          fontSize: 13,
+                          fontWeight: '600',
+                        }}
+                      >
+                        Clear
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {/* Expense / Income category toggle */}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      backgroundColor: t.keyBg,
+                      borderRadius: 10,
+                      padding: 3,
+                      gap: 4,
+                    }}
+                  >
+                    {(['expense', 'income'] as const).map((tab) => {
+                      const active = catTab === tab;
                       return (
                         <Pressable
-                          key={c}
-                          onPress={() => change({ ...draft, category: active ? '' : c })}
+                          key={tab}
+                          accessibilityRole="button"
+                          onPress={() => setCatTab(tab)}
                           style={{
-                            paddingHorizontal: 14,
-                            paddingVertical: 8,
-                            minHeight: 36,
-                            borderRadius: 999,
-                            backgroundColor: active ? t.accent : t.keyBg,
-                            justifyContent: 'center',
+                            flex: 1,
+                            paddingVertical: 6,
+                            borderRadius: 8,
+                            alignItems: 'center',
+                            backgroundColor: active ? t.accent : 'transparent',
                           }}
                         >
                           <Text
                             style={{
-                              color: active ? '#FFFFFF' : t.textPrimary,
-                              fontSize: 13,
-                              fontWeight: '600',
+                              color: active ? '#FFFFFF' : t.textSecondary,
+                              fontSize: 12.5,
+                              fontWeight: '700',
                             }}
                           >
-                            {c}
+                            {tab === 'expense' ? 'Expense' : 'Income'}
                           </Text>
                         </Pressable>
                       );
                     })}
-                </ScrollView>
+                  </View>
+
+                  {/* Quick categories */}
+                  {catTab === 'expense' && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: t.textSecondary, fontSize: 11.5, fontWeight: '700' }}>
+                        Quick categories
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {quickCategories.map((c) => {
+                          const active = activeMainCat === c;
+                          const st = getCategoryStyle(c, 'expense', catalog);
+                          return (
+                            <Pressable
+                              key={'quick-' + c}
+                              accessibilityRole="button"
+                              onPress={() => change({ ...draft, category: active ? '' : c })}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 5,
+                                paddingHorizontal: 11,
+                                paddingVertical: 7,
+                                borderRadius: 999,
+                                backgroundColor: active ? t.accent : t.keyBg,
+                              }}
+                            >
+                              <Ionicons
+                                name={st.icon as keyof typeof Ionicons.glyphMap}
+                                size={13}
+                                color={active ? '#FFFFFF' : st.color}
+                              />
+                              <Text
+                                style={{
+                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: '600',
+                                }}
+                              >
+                                {c}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
+
+                  {/* All categories */}
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ color: t.textSecondary, fontSize: 11.5, fontWeight: '700' }}>
+                      All categories
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {visibleAllCategories
+                        .filter((c) => !isReserved(c))
+                        .map((c) => {
+                          const active = activeMainCat === c;
+                          const st = getCategoryStyle(c, catTab, catalog);
+                          return (
+                            <Pressable
+                              key={c}
+                              accessibilityRole="button"
+                              onPress={() => change({ ...draft, category: active ? '' : c })}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 5,
+                                paddingHorizontal: 11,
+                                paddingVertical: 7,
+                                borderRadius: 999,
+                                backgroundColor: active ? t.accent : t.keyBg,
+                              }}
+                            >
+                              <Ionicons
+                                name={st.icon as keyof typeof Ionicons.glyphMap}
+                                size={13}
+                                color={active ? '#FFFFFF' : st.color}
+                              />
+                              <Text
+                                style={{
+                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: '600',
+                                }}
+                              >
+                                {c}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                    </View>
+                  </View>
+
+                  {/* Optional subcategory chips when main category selected */}
+                  {activeMainCat && activeSubList.length > 0 && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: t.textSecondary, fontSize: 11.5, fontWeight: '700' }}>
+                        Subcategory (optional) · {activeMainCat}
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
+                      >
+                        {activeSubList.map((sub) => {
+                          const active = activeSubCat === sub;
+                          return (
+                            <Pressable
+                              key={sub}
+                              accessibilityRole="button"
+                              onPress={() =>
+                                change({
+                                  ...draft,
+                                  category: active
+                                    ? activeMainCat
+                                    : formatCategoryValue(activeMainCat, sub),
+                                })
+                              }
+                              style={{
+                                paddingHorizontal: 11,
+                                paddingVertical: 6,
+                                borderRadius: 999,
+                                backgroundColor: active ? t.accent : t.keyBg,
+                                borderWidth: 1,
+                                borderColor: active ? t.accent : t.border,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: '600',
+                                }}
+                              >
+                                {sub}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  {/* Create custom category inline */}
+                  {addingCustom ? (
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <TextInput
+                        accessibilityLabel="Custom category name"
+                        style={[input, { flex: 1, minHeight: 42, paddingVertical: 8 }]}
+                        value={customInput}
+                        onChangeText={setCustomInput}
+                        placeholder={`New ${catTab} category`}
+                        placeholderTextColor={t.textMuted}
+                        maxLength={40}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void handleCreateCustomCategory()}
+                        style={{
+                          paddingHorizontal: 14,
+                          borderRadius: 12,
+                          backgroundColor: t.accent,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Add</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setAddingCustom(true)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingVertical: 8,
+                        paddingHorizontal: 12,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: t.border,
+                        alignSelf: 'flex-start',
+                      }}
+                    >
+                      <Ionicons name="add-circle-outline" size={16} color={t.accent} />
+                      <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>
+                        Create custom category
+                      </Text>
+                    </Pressable>
+                  )}
+
+                  {/* Selected status bar */}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      backgroundColor: t.keyBg,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <Text style={{ color: t.textSecondary, fontSize: 12.5, fontWeight: '600' }}>
+                      Selected
+                    </Text>
+                    <Text style={{ color: t.textPrimary, fontSize: 13.5, fontWeight: '700' }}>
+                      {draft.category.trim() || 'Uncategorized'}
+                    </Text>
+                  </View>
+                </View>
                 <Text style={{ color: t.textSecondary, fontSize: 12 }}>
                   {wallets.find((w) => w.id === draft.walletId)?.timeZone ?? 'Local'} · YYYY-MM-DD HH:mm
                 </Text>

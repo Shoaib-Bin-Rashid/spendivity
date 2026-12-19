@@ -76,23 +76,37 @@ export interface WalletMetrics {
 
 export const EXPENSE_CATEGORIES = [
   'Food',
-  'Groceries',
   'Transport',
-  'Coffee',
-  'Bills',
   'Shopping',
+  'Bills',
+  'Personal',
+  'Housing',
   'Health',
-  'Recharge',
-  'General',
+  'Education',
+  'Entertainment',
+  'Subscriptions',
+  'Travel',
+  'Family',
+  'Gifts',
+  'Business',
+  'Pets',
+  'Donation',
+  'Fees & Taxes',
+  'Repairs',
+  'Other',
 ] as const;
 
 export const INCOME_CATEGORIES = [
   'Salary',
-  'Freelance',
-  'Allowance',
-  'Refund',
+  'Freelancing',
+  'Business',
+  'Family Support',
+  'Gifts',
+  'Scholarship',
+  'Investment Returns',
+  'Sale',
+  'Other Income',
   'Opening Balance',
-  'General',
 ] as const;
 
 export const WALLET_KIND_LABELS: Record<WalletKind, string> = {
