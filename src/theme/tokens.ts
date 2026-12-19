@@ -28,7 +28,7 @@ export const DARK_PALETTE: SpendlyPalette = {
   bg: '#000000',
   surface: '#16171A',
   surfaceElevated: '#222429',
-  walletBg: '#16181C',
+  walletBg: '#E2F9EB',
   keyBg: '#23252A',
   keyOpBg: '#14291F',
   border: 'rgba(255, 255, 255, 0.09)',

@@ -35,13 +35,18 @@ export const WalletRail = React.memo(function WalletRail({
   // Keep full normal wallet card width even when multiple wallets exist (zero shrinking!)
   const size = width;
   const stride = size + 12;
-  const accent = theme.isDark ? '#F5F7FA' : '#0E2419';
-  const iconAccent = theme.isDark ? '#30D158' : '#0E2419';
-  const avgAccent = theme.isDark ? '#6EE7B7' : '#0E2419';
-  const mutedInk = theme.isDark ? 'rgba(235, 235, 245, 0.50)' : 'rgba(14, 36, 25, 0.58)';
-  const dividerColor = theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(14, 36, 25, 0.10)';
-  const pillBg = theme.isDark ? 'rgba(48, 209, 88, 0.14)' : 'rgba(8, 117, 75, 0.10)';
-  const pillText = theme.isDark ? '#6EE7B7' : '#08754B';
+  // Active card uses crisp luminous mint (#E2F9EB) in both Light & Dark for effortless legibility
+  const activeInk = '#0B1F14';
+  const activeMutedInk = 'rgba(11, 31, 20, 0.62)';
+  const activeDivider = 'rgba(11, 31, 20, 0.12)';
+  const activePillBg = 'rgba(8, 117, 75, 0.13)';
+  const activePillText = '#065F3E';
+
+  const inactiveInk = theme.textPrimary;
+  const inactiveMutedInk = theme.textMuted;
+  const inactiveDivider = theme.border;
+  const inactivePillBg = theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.07)';
+  const inactivePillText = theme.textSecondary;
 
   // Memoize per-wallet metrics so renders never allocate Date/Intl per frame
   const walletMetrics = useMemo(() => {
@@ -101,8 +106,11 @@ export const WalletRail = React.memo(function WalletRail({
           const fmt = (n: number) =>
             mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
           const current = i === selected;
-          const ink = current ? accent : theme.textPrimary;
-          const subInk = current ? mutedInk : theme.textMuted;
+          const ink = current ? activeInk : inactiveInk;
+          const subInk = current ? activeMutedInk : inactiveMutedInk;
+          const cardDivider = current ? activeDivider : inactiveDivider;
+          const cardPillBg = current ? activePillBg : inactivePillBg;
+          const cardPillText = current ? activePillText : inactivePillText;
 
           return (
             <Pressable
@@ -121,15 +129,16 @@ export const WalletRail = React.memo(function WalletRail({
                   backgroundColor: current
                     ? theme.walletBg
                     : theme.isDark
-                      ? '#0E0F12'
-                      : theme.keyBg,
+                      ? '#1E2025'
+                      : '#F2F3F5',
+                  borderWidth: current ? 2 : 1,
                   borderColor: current
                     ? theme.isDark
-                      ? 'rgba(48, 209, 88, 0.36)'
-                      : 'rgba(8, 117, 75, 0.16)'
+                      ? '#34D399'
+                      : '#148458'
                     : theme.isDark
-                      ? 'rgba(255, 255, 255, 0.06)'
-                      : 'transparent',
+                      ? 'rgba(255, 255, 255, 0.10)'
+                      : '#DDE3EC',
                 },
               ]}
             >
@@ -138,7 +147,7 @@ export const WalletRail = React.memo(function WalletRail({
                 <Ionicons
                   name={w.kind === 'bank' ? 'business-outline' : 'wallet-outline'}
                   size={19}
-                  color={current ? iconAccent : ink}
+                  color={ink}
                 />
                 <Text numberOfLines={1} style={[styles.walletName, { color: ink }]}>
                   {w.name}
@@ -161,8 +170,8 @@ export const WalletRail = React.memo(function WalletRail({
                   />
                 </Pressable>
 
-                <View style={[styles.daysPill, { backgroundColor: pillBg }]}>
-                  <Text style={[styles.daysPillText, { color: pillText }]}>
+                <View style={[styles.daysPill, { backgroundColor: cardPillBg }]}>
+                  <Text style={[styles.daysPillText, { color: cardPillText }]}>
                     {m.isPeriodEnded
                       ? 'Ended · Renew'
                       : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}`}
@@ -181,7 +190,7 @@ export const WalletRail = React.memo(function WalletRail({
               </Text>
 
               {/* Bottom: Clean 2-Column Spent Today / Avg per Day Strip */}
-              <View style={[styles.statsRow, { borderTopColor: dividerColor }]}>
+              <View style={[styles.statsRow, { borderTopColor: cardDivider }]}>
                 <View style={styles.statCol}>
                   <Text style={[styles.statLabel, { color: subInk }]}>
                     {bn ? 'AJKER KHOROCH' : 'SPENT TODAY'}
@@ -191,7 +200,7 @@ export const WalletRail = React.memo(function WalletRail({
                   </Text>
                 </View>
 
-                <View style={[styles.statDivider, { backgroundColor: dividerColor }]} />
+                <View style={[styles.statDivider, { backgroundColor: cardDivider }]} />
 
                 <View style={[styles.statCol, styles.statColRight]}>
                   <Text style={[styles.statLabel, { color: subInk }]}>
@@ -207,7 +216,7 @@ export const WalletRail = React.memo(function WalletRail({
                     numberOfLines={1}
                     style={[
                       styles.statValue,
-                      { color: m.balanceMinor < 0 ? theme.expense : current ? avgAccent : ink },
+                      { color: m.balanceMinor < 0 ? '#D92D20' : ink },
                     ]}
                   >
                     {m.balanceMinor < 0
