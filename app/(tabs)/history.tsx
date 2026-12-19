@@ -573,8 +573,10 @@ export default function HistoryScreen() {
 
         <FlatList
           keyboardShouldPersistTaps="handled"
-          initialNumToRender={12}
-          maxToRenderPerBatch={16}
+          removeClippedSubviews={Platform.OS === 'android'}
+          initialNumToRender={14}
+          maxToRenderPerBatch={12}
+          windowSize={7}
           data={filtered}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}

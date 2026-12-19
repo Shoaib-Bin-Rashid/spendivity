@@ -13,6 +13,7 @@ import { isReserved } from '@/domain/effects';
 import { formatMinor } from '@/domain/money';
 import { generateUuidV4, type Transaction } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
+import { MOTION, useReducedMotion } from '@/theme/motion';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -87,9 +88,7 @@ export function HomeSheet({
   onTransferComplete?: (tx: Transaction, destWalletName: string) => void;
 }) {
   const t = useSpendlyTheme();
-  const {
-    value: { reducedMotion },
-  } = usePreferences();
+  const reducedMotion = useReducedMotion();
   const { wallets, transactions, addTransaction } = useSpendly();
   const insets = useSafeAreaInsets();
   const [section, set] = useState<Section>(initial);
@@ -118,19 +117,18 @@ export function HomeSheet({
   );
   const [manual, mark] = useState(Boolean(details.occurredAt));
 
-  // Smooth native-driver entrance spring
+  // Balanced 280ms native-driver bottom sheet entrance/exit
   const progress = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   useEffect(() => {
     if (reducedMotion) {
       progress.setValue(1);
       return;
     }
-    Animated.spring(progress, {
+    Animated.timing(progress, {
       toValue: 1,
+      duration: MOTION.bottomSheetMs,
+      easing: MOTION.easeOut,
       useNativeDriver: true,
-      damping: 28,
-      stiffness: 320,
-      mass: 0.8,
     }).start();
   }, [reducedMotion, progress]);
 
@@ -141,7 +139,8 @@ export function HomeSheet({
     }
     Animated.timing(progress, {
       toValue: 0,
-      duration: 180,
+      duration: MOTION.dialogMs,
+      easing: MOTION.easeInOut,
       useNativeDriver: true,
     }).start(() => close());
   };
@@ -372,6 +371,8 @@ export function HomeSheet({
                         ) {
                           return set(label);
                         }
+                        // Coordinated navigation: keep Menu sheet mounted while target screen slides in;
+                        // index.tsx clears sheet automatically once pathname leaves '/' (zero Home flash, no timeout hack).
                         if (label === 'Transfers' || label === 'Budgets') {
                           router.navigate({ pathname: '/wallets', params: { action: label } });
                         } else {
@@ -389,8 +390,6 @@ export function HomeSheet({
                             },
                           });
                         }
-                        // Defer closing sheet until the incoming screen glides over it (zero 1ms Home flash)
-                        setTimeout(() => close(), reducedMotion ? 0 : 220);
                       }}
                       style={({ pressed }) => ({
                         flexDirection: 'row',

@@ -8,6 +8,7 @@ import { splitCategory } from '@/domain/categories';
 import { formatMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { homeLayout } from '@/theme/homeLayout';
+import { MOTION, useReducedMotion } from '@/theme/motion';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -89,11 +90,11 @@ const CalcKey = React.memo(function CalcKey({
         scale.setValue(target);
         return;
       }
-      Animated.spring(scale, {
+      Animated.timing(scale, {
         toValue: target,
+        duration: MOTION.buttonPressMs,
+        easing: MOTION.easeOut,
         useNativeDriver: true,
-        speed: 48,
-        bounciness: target === 1 ? 4 : 0,
       }).start();
     },
     [reducedMotion, scale]
@@ -106,7 +107,7 @@ const CalcKey = React.memo(function CalcKey({
         accessibilityLabel={a11yLabel}
         testID={'key-' + k}
         disabled={disabled}
-        onPressIn={() => animateTo(0.92)}
+        onPressIn={() => animateTo(0.93)}
         onPressOut={() => animateTo(1)}
         onPress={() => onPress(k)}
         style={{
@@ -152,8 +153,9 @@ export default function Home() {
 function Calculator() {
   const t = useSpendlyTheme();
   const {
-    value: { haptics, keyHaptics, reducedMotion, mask, language, showQuickCategories },
+    value: { haptics, keyHaptics, mask, language, showQuickCategories },
   } = usePreferences();
+  const reducedMotion = useReducedMotion();
   const label = useCallback(
     (key: Key) =>
       language === 'Bangla' && key === 'Income'
@@ -195,6 +197,9 @@ function Calculator() {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const params = useLocalSearchParams<{ repeatId?: string }>();
   const path = usePathname();
+  useEffect(() => {
+    if (path !== '/' && sheet) show(null);
+  }, [path, sheet]);
   const result = evaluatePost(expr);
   const color = t.isDark ? '#A4F2BF' : '#08774A';
   const meta = details.walletId === w?.id ? details : blank(w?.id ?? '');
@@ -216,11 +221,11 @@ function Calculator() {
       receiptAnim.setValue(1);
     } else {
       receiptAnim.setValue(0);
-      Animated.spring(receiptAnim, {
+      Animated.timing(receiptAnim, {
         toValue: 1,
+        duration: MOTION.txFeedbackMs,
+        easing: MOTION.easeOut,
         useNativeDriver: true,
-        damping: 22,
-        stiffness: 260,
       }).start();
     }
     const handle = setTimeout(() => notify(null), 6000);

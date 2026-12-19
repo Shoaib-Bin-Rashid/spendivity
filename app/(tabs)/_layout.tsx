@@ -2,15 +2,13 @@ import { Stack } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { OnboardingSetup } from '@/components/OnboardingSetup';
-import { usePreferences } from '@/components/Preferences';
 import { useSpendly } from '@/store/SpendlyContext';
+import { MOTION, useReducedMotion } from '@/theme/motion';
 import { useSpendlyTheme } from '@/theme/tokens';
 
 export default function TabsLayout() {
   const theme = useSpendlyTheme();
-  const {
-    value: { reducedMotion },
-  } = usePreferences();
+  const reducedMotion = useReducedMotion();
   const { ready, onboardingCompleted } = useSpendly();
 
   if (!ready) {
@@ -37,8 +35,8 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.bg },
-        animation: reducedMotion ? 'none' : 'slide_from_bottom',
-        animationDuration: 260,
+        animation: reducedMotion ? 'none' : 'slide_from_right',
+        animationDuration: MOTION.screenTransitionMs,
         gestureEnabled: true,
       }}
     >

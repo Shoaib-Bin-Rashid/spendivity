@@ -92,6 +92,8 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     }
     check(true);
     const sub = AppState.addEventListener('change', (state) => {
+      // Ignore AppState churn triggered by Android/iOS system BiometricPrompt overlay
+      if (bioPrompting.current) return;
       if (state === 'inactive') {
         setInactiveCover(true);
       } else if (state === 'background') {
@@ -123,9 +125,11 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     try {
       const res = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Unlock Spendly',
+        cancelLabel: 'Use PIN',
         fallbackLabel: 'Use PIN',
-        cancelLabel: 'Cancel',
-        disableDeviceFallback: true,
+        // Android optical in-display sensors (e.g. Vivo) are often Class 2 ('weak')
+        biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
+        disableDeviceFallback: Platform.OS === 'ios',
       });
       if (res.success) {
         await clearPinLockout();
@@ -133,11 +137,15 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
         setPin('');
         setError(null);
         setLocked(false);
+      } else if (res.error && res.error !== 'user_cancel' && res.error !== 'system_cancel') {
+        setError('Use your 4-digit PIN to unlock');
       }
     } catch {
-      // User can always fall back to 4-digit PIN
+      setError('Use your 4-digit PIN to unlock');
     } finally {
-      bioPrompting.current = false;
+      setTimeout(() => {
+        bioPrompting.current = false;
+      }, 350);
     }
   }, [bioReady, biometricUnlock, lockout]);
 

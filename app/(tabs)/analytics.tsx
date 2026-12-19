@@ -205,25 +205,40 @@ export default function AnalyticsScreen() {
       setPinStatus('Fingerprint unlock disabled.');
       return;
     }
-    if (Platform.OS === 'web' || !bioAvailable) {
-      setPinStatus('No fingerprint or biometric sensor enrolled on this device.');
+    if (Platform.OS === 'web') {
+      setPinStatus('Biometrics are only available on mobile devices.');
       return;
     }
     try {
+      const [hw, enrolled] = await Promise.all([
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+      ]);
+      const ready = Boolean(hw && enrolled);
+      setBioAvailable(ready);
+      if (!ready) {
+        setPinStatus('Enroll fingerprint or face unlock in your phone Settings first.');
+        return;
+      }
       const res = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Verify fingerprint to enable biometric unlock',
-        fallbackLabel: 'Use PIN',
         cancelLabel: 'Cancel',
-        disableDeviceFallback: true,
+        fallbackLabel: 'Use PIN',
+        biometricsSecurityLevel: Platform.OS === 'android' ? 'weak' : 'strong',
+        disableDeviceFallback: Platform.OS === 'ios',
       });
       if (res.success) {
         save({ biometricUnlock: true });
         setPinStatus('Fingerprint unlock enabled.');
       } else {
-        setPinStatus('Fingerprint verification cancelled.');
+        setPinStatus(
+          res.error === 'user_cancel'
+            ? 'Fingerprint verification cancelled.'
+            : `Fingerprint check failed (${res.error ?? 'unavailable'}).`
+        );
       }
     } catch {
-      setPinStatus('Could not verify biometrics on this device.');
+      setPinStatus('Could not access biometric sensor on this device.');
     }
   };
 
