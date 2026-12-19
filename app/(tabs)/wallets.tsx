@@ -1,5 +1,10 @@
 import {endOfMonth} from '@/domain/periods';
-import {usePreferences} from '@/components/Preferences';
+import {
+  defaultWalletCardConfig,
+  resolveWalletCardConfig,
+  usePreferences,
+  type WalletCardConfig,
+} from '@/components/Preferences';
 import {dayInZone,instantInZone} from '@/domain/calendar';
 import {router,useLocalSearchParams} from 'expo-router';
 import {generateUuidV4} from '@/domain/types';
@@ -13,6 +18,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -42,10 +48,12 @@ const CURRENCY_OPTIONS = ['BDT', 'USD', 'EUR', 'GBP'] as const;
 export default function WalletsScreen() {
   const theme = useSpendlyTheme();
   const {
-    value: { currency, walletColors },
+    value: { currency, walletColors, walletConfigs },
     save: savePrefs,
   } = usePreferences();
-  const [newCurrency,setCurrency]=useState<string>(currency);
+  const [newCurrency, setCurrency] = useState<string>(currency);
+  const [newHasBudgetEnd, setNewHasBudgetEnd] = useState(true);
+  const [newAccountNumber, setNewAccountNumber] = useState('');
   React.useEffect(() => {
     setCurrency(currency);
   }, [currency]);
@@ -185,8 +193,8 @@ export default function WalletsScreen() {
       setFormError('Enter a valid starting balance.');
       return;
     }
-    const days = Number(durationText);
-    if (!Number.isInteger(days) || days < 1 || days > 365) {
+    const days = newHasBudgetEnd ? Number(durationText) : 30;
+    if (newHasBudgetEnd && (!Number.isInteger(days) || days < 1 || days > 365)) {
       setFormError('Duration must be between 1 and 365 days.');
       return;
     }
@@ -194,12 +202,22 @@ export default function WalletsScreen() {
     createRef.current = true;
     setCreating(true);
     try {
-      await createWallet({
+      const created = await createWallet({
         name: name.trim() || WALLET_KIND_LABELS[kind],
         kind,
-        currencyCode:newCurrency,initialBalanceMinor: minor,
+        currencyCode: newCurrency,
+        initialBalanceMinor: minor,
         durationDays: days,
       });
+      const baseCfg = defaultWalletCardConfig(kind);
+      const nextCfg: WalletCardConfig = {
+        ...baseCfg,
+        hasBudgetEnd: newHasBudgetEnd,
+        accountNumber: newAccountNumber.trim().slice(0, 40),
+        rightStat: newHasBudgetEnd ? 'daily_budget' : 'month_income',
+      };
+      savePrefs({ walletConfigs: { ...walletConfigs, [created.id]: nextCfg } });
+      setNewAccountNumber('');
       setCreateOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not create wallet.');
@@ -327,6 +345,12 @@ export default function WalletsScreen() {
     savePrefs({ walletColors: { ...walletColors, [walletId]: colorId } });
   }
 
+  function updateWalletConfig(walletId: string, kindVal: WalletKind, patch: Partial<WalletCardConfig>) {
+    const current = resolveWalletCardConfig(walletId, kindVal, walletConfigs);
+    const merged: WalletCardConfig = { ...current, ...patch };
+    savePrefs({ walletConfigs: { ...walletConfigs, [walletId]: merged } });
+  }
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -358,6 +382,7 @@ export default function WalletsScreen() {
           const metrics = computeWalletMetrics(w, transactions, dayInZone(new Date().toISOString(), w.timeZone));
           const isActive = w.id === activeWalletId;
           const wColor = resolveWalletColor(w.id, w.kind, walletColors, idx);
+          const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
           return (
             <Pressable
               key={w.id}
@@ -387,7 +412,9 @@ export default function WalletsScreen() {
                     <Text style={[styles.walletName, { color: theme.textPrimary }]}>{w.name}</Text>
                   </View>
                   <Text style={[styles.walletMeta, { color: theme.textMuted }]}>
-                    {WALLET_KIND_LABELS[w.kind]} · {w.budgetStartDate} to {w.budgetEndDate}
+                    {WALLET_KIND_LABELS[w.kind]}
+                    {cfg.accountNumber ? ` · ${cfg.accountNumber}` : ''}
+                    {cfg.hasBudgetEnd ? ` · Ends ${w.budgetEndDate}` : ' · No budget end'}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -411,11 +438,9 @@ export default function WalletsScreen() {
               </Text>
 
               <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
-                {metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} · Avg budget{' '}
-                {formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, {
-                  hideZeroDecimals: true,
-                })}
-                /day
+                {cfg.hasBudgetEnd
+                  ? `${metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} · Daily budget ${formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, { hideZeroDecimals: true })}`
+                  : `Balance tracker · ${w.currencyCode}`}
               </Text>
 
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
@@ -474,22 +499,26 @@ export default function WalletsScreen() {
                   <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>Edit</Text>
                 </Pressable>
 
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    openEditWalletModal(w);
-                    selectPeriod(w, 30);
-                  }}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderRadius: 10,
-                    backgroundColor: theme.surfaceElevated,
-                  }}
-                >
-                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>Renew</Text>
-                </Pressable>
+                {cfg.hasBudgetEnd ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      openEditWalletModal(w);
+                      selectPeriod(w, 30);
+                    }}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: 10,
+                      backgroundColor: theme.surfaceElevated,
+                    }}
+                  >
+                    <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                      Renew
+                    </Text>
+                  </Pressable>
+                ) : null}
 
                 {wallets.length > 1 ? (
                   <Pressable
@@ -652,34 +681,153 @@ export default function WalletsScreen() {
                 })}
               </View>
 
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                {renew?'New period starts':'Budget Start'} (YYYY-MM-DD)
-              </Text>
-              <TextInput
-                value={editStartDate}
-                onChangeText={setEditStartDate}
-                maxLength={10}
-                style={[
-                  styles.input,
-                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
-                ]}
-              />
+              {editingWallet ? (() => {
+                const editCfg = resolveWalletCardConfig(editingWallet.id, editingWallet.kind, walletConfigs);
+                return (
+                  <View style={{ gap: 10 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                      Account / Phone Number (Optional)
+                    </Text>
+                    <TextInput
+                      value={editCfg.accountNumber}
+                      onChangeText={(txt) =>
+                        updateWalletConfig(editingWallet.id, editingWallet.kind, { accountNumber: txt })
+                      }
+                      placeholder="e.g. Bank A/C, bKash / Nagad / Rocket"
+                      placeholderTextColor={theme.textMuted}
+                      maxLength={40}
+                      style={[
+                        styles.input,
+                        { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                      ]}
+                    />
 
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Budget End (YYYY-MM-DD)
-              </Text>
-              <TextInput
-                value={editEndDate}
-                onChangeText={setEditEndDate}
-                maxLength={10}
-                style={[
-                  styles.input,
-                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
-                ]}
-              />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                      <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                        Set budget end date
+                      </Text>
+                      <Switch
+                        value={editCfg.hasBudgetEnd}
+                        onValueChange={(v) =>
+                          updateWalletConfig(editingWallet.id, editingWallet.kind, {
+                            hasBudgetEnd: v,
+                            rightStat: v ? 'daily_budget' : editCfg.rightStat === 'daily_budget' ? 'month_income' : editCfg.rightStat,
+                          })
+                        }
+                        trackColor={{ false: theme.border, true: theme.accent }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
 
-              <Text style={{color:theme.textSecondary}}>Renew from today. Save Wallet confirms the dates.</Text>
-              <View style={styles.kindRow}>{[7,15,30,0].map(days=><Pressable key={days} style={{padding:12,minHeight:48,backgroundColor:theme.keyBg,borderRadius:12}} onPress={()=>editingWallet&&selectPeriod(editingWallet,days)}><Text style={{color:theme.textPrimary}}>{days?days+'d':'Month end'}</Text></Pressable>)}</View>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Card Left Stat</Text>
+                    <View style={styles.kindRow}>
+                      {([
+                        ['spent_today', 'Spent today'],
+                        ['spent_month', 'Spent this month'],
+                        ['none', 'Hide'],
+                      ] as const).map(([val, lbl]) => {
+                        const active = editCfg.leftStat === val;
+                        return (
+                          <Pressable
+                            key={val}
+                            onPress={() =>
+                              updateWalletConfig(editingWallet.id, editingWallet.kind, { leftStat: val })
+                            }
+                            style={[
+                              styles.kindChip,
+                              {
+                                backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                                borderColor: active ? theme.accent : theme.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                              {lbl}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Card Right Stat</Text>
+                    <View style={styles.kindRow}>
+                      {([
+                        ...(editCfg.hasBudgetEnd ? ([['daily_budget', 'Daily budget']] as const) : []),
+                        ['month_income', 'Month income'],
+                        ['none', 'Hide'],
+                      ] as const).map(([val, lbl]) => {
+                        const active = editCfg.rightStat === val;
+                        return (
+                          <Pressable
+                            key={val}
+                            onPress={() =>
+                              updateWalletConfig(editingWallet.id, editingWallet.kind, { rightStat: val })
+                            }
+                            style={[
+                              styles.kindChip,
+                              {
+                                backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                                borderColor: active ? theme.accent : theme.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                              {lbl}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {editCfg.hasBudgetEnd ? (
+                      <>
+                        <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                          {renew ? 'New period starts' : 'Budget Start'} (YYYY-MM-DD)
+                        </Text>
+                        <TextInput
+                          value={editStartDate}
+                          onChangeText={setEditStartDate}
+                          maxLength={10}
+                          style={[
+                            styles.input,
+                            { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                          ]}
+                        />
+
+                        <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                          Budget End (YYYY-MM-DD)
+                        </Text>
+                        <TextInput
+                          value={editEndDate}
+                          onChangeText={setEditEndDate}
+                          maxLength={10}
+                          style={[
+                            styles.input,
+                            { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                          ]}
+                        />
+
+                        <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                          Renew from today. Save Wallet confirms the dates.
+                        </Text>
+                        <View style={styles.kindRow}>
+                          {[7, 15, 30, 0].map((days) => (
+                            <Pressable
+                              key={days}
+                              style={{ padding: 12, minHeight: 44, backgroundColor: theme.keyBg, borderRadius: 12 }}
+                              onPress={() => editingWallet && selectPeriod(editingWallet, days)}
+                            >
+                              <Text style={{ color: theme.textPrimary, fontWeight: '600' }}>
+                                {days ? days + 'd' : 'Month end'}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })() : null}
               {editingWallet?.periods?.map(p=><Text key={p.start} style={{color:theme.textSecondary}}>Previous · {p.start} to {p.end}</Text>)}
               {editWalletError ? (
                 <Text style={{ color: theme.expense, fontSize: 13 }}>{editWalletError}</Text>
@@ -734,7 +882,10 @@ export default function WalletsScreen() {
                   return (
                     <Pressable
                       key={k}
-                      onPress={() => setKind(k)}
+                      onPress={() => {
+                        setKind(k);
+                        setNewHasBudgetEnd(k === 'main' || k === 'cash');
+                      }}
                       style={[
                         styles.kindChip,
                         {
@@ -781,16 +932,40 @@ export default function WalletsScreen() {
                 ]}
               />
               <TextInput
-                value={durationText}
-                onChangeText={setDurationText}
-                placeholder="Budget duration in days (e.g. 30)"
+                value={newAccountNumber}
+                onChangeText={setNewAccountNumber}
+                placeholder="Account / Phone number (Optional — Bank, bKash, Nagad, Rocket)"
                 placeholderTextColor={theme.textMuted}
-                keyboardType="number-pad"
+                maxLength={40}
                 style={[
                   styles.input,
                   { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
                 ]}
               />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                  Set budget end date
+                </Text>
+                <Switch
+                  value={newHasBudgetEnd}
+                  onValueChange={setNewHasBudgetEnd}
+                  trackColor={{ false: theme.border, true: theme.accent }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+              {newHasBudgetEnd ? (
+                <TextInput
+                  value={durationText}
+                  onChangeText={setDurationText}
+                  placeholder="Budget duration in days (e.g. 30)"
+                  placeholderTextColor={theme.textMuted}
+                  keyboardType="number-pad"
+                  style={[
+                    styles.input,
+                    { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                  ]}
+                />
+              ) : null}
 
               {formError ? <Text style={{ color: theme.expense, fontSize: 13 }}>{formError}</Text> : null}
 

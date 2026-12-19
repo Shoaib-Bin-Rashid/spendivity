@@ -3,8 +3,43 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 import { getSyncMeta, setSyncMeta } from '@/data/sqlite';
+import type { WalletKind } from '@/domain/types';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { WALLET_COLOR_IDS, type WalletColorId } from '@/theme/walletColors';
+
+export const WalletCardConfigSchema = z.object({
+  hasBudgetEnd: z.boolean().default(true),
+  accountNumber: z.string().max(40).default(''),
+  leftStat: z.enum(['spent_today', 'spent_month', 'none']).default('spent_today'),
+  rightStat: z.enum(['daily_budget', 'month_income', 'none']).default('daily_budget'),
+});
+export type WalletCardConfig = z.infer<typeof WalletCardConfigSchema>;
+
+export function defaultWalletCardConfig(kind: WalletKind): WalletCardConfig {
+  if (kind === 'main' || kind === 'cash') {
+    return {
+      hasBudgetEnd: true,
+      accountNumber: '',
+      leftStat: 'spent_today',
+      rightStat: 'daily_budget',
+    };
+  }
+  return {
+    hasBudgetEnd: false,
+    accountNumber: '',
+    leftStat: 'spent_month',
+    rightStat: 'month_income',
+  };
+}
+
+export function resolveWalletCardConfig(
+  walletId: string,
+  kind: WalletKind,
+  overrides?: Readonly<Record<string, WalletCardConfig>>
+): WalletCardConfig {
+  const custom = overrides?.[walletId];
+  return custom ? { ...defaultWalletCardConfig(kind), ...custom } : defaultWalletCardConfig(kind);
+}
 
 export const PRIMARY_LANGUAGES = ['English', 'Bangla'] as const;
 export const EXTRA_LANGUAGES = ['Hindi', 'Arabic', 'Spanish', 'French'] as const;
@@ -42,6 +77,7 @@ const schema = z.object({
   showAvgBudget: z.boolean().default(true),
   showQuickCategories: z.boolean().default(true),
   walletColors: z.record(z.string(), z.enum(WALLET_COLOR_IDS)).default({}),
+  walletConfigs: z.record(z.string(), WalletCardConfigSchema).default({}),
 });
 
 export type Settings = z.infer<typeof schema>;
@@ -59,6 +95,7 @@ const initial: Settings = {
   showAvgBudget: true,
   showQuickCategories: true,
   walletColors: {},
+  walletConfigs: {},
 };
 
 function detectRegionDefaults(): { currency: string; language: AppLanguage; regionLabel: string } {

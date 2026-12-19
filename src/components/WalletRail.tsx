@@ -1,7 +1,8 @@
-import { usePreferences } from '@/components/Preferences';
+import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
 import { dayInZone } from '@/domain/calendar';
 import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
+import { WALLET_KIND_LABELS } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
 import { resolveWalletColor } from '@/theme/walletColors';
@@ -20,6 +21,12 @@ function formatShortIsoDate(iso: string): string {
   return `${month} ${d}`;
 }
 
+function formatCompactAccount(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= 12) return trimmed;
+  return `···${trimmed.slice(-4)}`;
+}
+
 export const WalletRail = React.memo(function WalletRail({
   width,
   open,
@@ -34,7 +41,15 @@ export const WalletRail = React.memo(function WalletRail({
   const { wallets, activeWallet, transactions, todayIso, setActiveWalletId } = useSpendly();
   const theme = useSpendlyTheme();
   const {
-    value: { mask, language, showEndDate, showSpentToday, showAvgBudget, walletColors },
+    value: {
+      mask,
+      language,
+      showEndDate,
+      showSpentToday,
+      showAvgBudget,
+      walletColors,
+      walletConfigs,
+    },
     save: savePref,
   } = usePreferences();
   const bn = language === 'Bangla';
@@ -53,19 +68,32 @@ export const WalletRail = React.memo(function WalletRail({
   const inactivePillBg = theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.07)';
   const inactivePillText = theme.textSecondary;
 
-  const walletMetrics = useMemo(() => {
+  const walletStats = useMemo(() => {
     const validToday =
       typeof todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
         ? todayIso
         : dayInZone(new Date().toISOString());
     const nowRef = `${validToday}T12:00:00.000Z`;
-    return wallets.map((w) =>
-      computeWalletMetrics(
-        w,
-        transactions,
-        w.timeZone ? dayInZone(nowRef, w.timeZone) : validToday
-      )
-    );
+
+    return wallets.map((w) => {
+      const localDay = w.timeZone ? dayInZone(nowRef, w.timeZone) : validToday;
+      const monthPrefix = localDay.slice(0, 7);
+      const metrics = computeWalletMetrics(w, transactions, localDay);
+
+      let monthExpenseMinor = 0;
+      let monthIncomeMinor = 0;
+      for (const tx of transactions) {
+        if (tx.deletedAt !== null || tx.walletId !== w.id) continue;
+        const txDay = w.timeZone ? dayInZone(tx.occurredAt, w.timeZone) : tx.occurredAt.slice(0, 10);
+        if (!txDay.startsWith(monthPrefix)) continue;
+        if (tx.type === 'expense') monthExpenseMinor += tx.amountMinor;
+        if (tx.type === 'income' && tx.category !== 'Opening Balance') {
+          monthIncomeMinor += tx.amountMinor;
+        }
+      }
+
+      return { metrics, monthExpenseMinor, monthIncomeMinor };
+    });
   }, [wallets, transactions, todayIso]);
 
   useEffect(() => {
@@ -82,10 +110,9 @@ export const WalletRail = React.memo(function WalletRail({
     lock(false);
   }
 
-  const showSpent = showSpentToday !== false;
-  const showAvg = showAvgBudget !== false;
-  const showDate = showEndDate !== false;
-  const showStatsRow = showSpent || showAvg;
+  const globalShowLeft = showSpentToday !== false;
+  const globalShowRight = showAvgBudget !== false;
+  const globalShowDate = showEndDate !== false;
 
   return (
     <View>
@@ -110,12 +137,14 @@ export const WalletRail = React.memo(function WalletRail({
         }}
       >
         {wallets.map((w, i) => {
-          const m = walletMetrics[i];
-          if (!m) return null;
+          const entry = walletStats[i];
+          if (!entry) return null;
+          const { metrics: m, monthExpenseMinor, monthIncomeMinor } = entry;
           const fmt = (n: number) =>
             mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
           const current = i === selected;
           const wColor = resolveWalletColor(w.id, w.kind, walletColors, i);
+          const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
 
           const ink = current ? wColor.ink : inactiveInk;
           const subInk = current ? wColor.mutedInk : inactiveMutedInk;
@@ -123,9 +152,48 @@ export const WalletRail = React.memo(function WalletRail({
           const cardPillBg = current ? wColor.pillBg : inactivePillBg;
           const cardPillText = current ? wColor.pillText : inactivePillText;
 
-          const daysLabel = m.isPeriodEnded
-            ? 'Ended · Renew'
-            : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}${showDate ? ` · ${formatShortIsoDate(w.budgetEndDate)}` : ''}`;
+          const badgeText = cfg.hasBudgetEnd
+            ? m.isPeriodEnded
+              ? 'Ended · Renew'
+              : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}${globalShowDate ? ` · ${formatShortIsoDate(w.budgetEndDate)}` : ''}`
+            : cfg.accountNumber.trim()
+              ? formatCompactAccount(cfg.accountNumber)
+              : WALLET_KIND_LABELS[w.kind];
+
+          const showLeft = globalShowLeft && cfg.leftStat !== 'none';
+          const showRight =
+            globalShowRight &&
+            cfg.rightStat !== 'none' &&
+            (cfg.rightStat !== 'daily_budget' || cfg.hasBudgetEnd);
+          const showStatsRow = showLeft || showRight;
+
+          const leftLabel =
+            cfg.leftStat === 'spent_month'
+              ? 'SPENT THIS MONTH'
+              : bn
+                ? 'AJKER KHOROCH'
+                : 'SPENT TODAY';
+          const leftValue =
+            cfg.leftStat === 'spent_month' ? fmt(monthExpenseMinor) : fmt(m.todayExpenseMinor);
+
+          const rightLabel =
+            cfg.rightStat === 'month_income'
+              ? 'MONTH INCOME'
+              : m.balanceMinor < 0
+                ? 'SHORTFALL'
+                : m.isPeriodEnded
+                  ? 'BUDGET'
+                  : bn
+                    ? 'DAILY BUDGET'
+                    : 'DAILY BUDGET';
+          const rightValue =
+            cfg.rightStat === 'month_income'
+              ? fmt(monthIncomeMinor)
+              : m.balanceMinor < 0
+                ? fmt(-m.balanceMinor)
+                : m.isPeriodEnded
+                  ? 'Renew'
+                  : fmt(m.avgDailyBudgetLeftMinor);
 
           return (
             <Pressable
@@ -155,7 +223,7 @@ export const WalletRail = React.memo(function WalletRail({
                 },
               ]}
             >
-              {/* Top Row: Wallet Identity + 1-Tap Privacy Toggle + Days & End Date Pill */}
+              {/* Top Row: Wallet Identity + 1-Tap Privacy Toggle + Smart Badge */}
               <View style={styles.topRow}>
                 <Ionicons
                   name={w.kind === 'bank' ? 'business-outline' : 'wallet-outline'}
@@ -185,7 +253,7 @@ export const WalletRail = React.memo(function WalletRail({
 
                 <View style={[styles.daysPill, { backgroundColor: cardPillBg }]}>
                   <Text style={[styles.daysPillText, { color: cardPillText }]}>
-                    {daysLabel}
+                    {badgeText}
                   </Text>
                 </View>
               </View>
@@ -200,47 +268,38 @@ export const WalletRail = React.memo(function WalletRail({
                 {fmt(m.balanceMinor)}
               </Text>
 
-              {/* Bottom: Clean Configurable Spent Today / Avg Budget per Day Strip */}
+              {/* Bottom: Per-Wallet Configurable 2-Column Strip */}
               {showStatsRow ? (
                 <View style={[styles.statsRow, { borderTopColor: cardDivider }]}>
-                  {showSpent ? (
+                  {showLeft ? (
                     <View style={styles.statCol}>
-                      <Text style={[styles.statLabel, { color: subInk }]}>
-                        {bn ? 'AJKER KHOROCH' : 'SPENT TODAY'}
-                      </Text>
+                      <Text style={[styles.statLabel, { color: subInk }]}>{leftLabel}</Text>
                       <Text numberOfLines={1} style={[styles.statValue, { color: ink }]}>
-                        {fmt(m.todayExpenseMinor)}
+                        {leftValue}
                       </Text>
                     </View>
                   ) : null}
 
-                  {showSpent && showAvg ? (
+                  {showLeft && showRight ? (
                     <View style={[styles.statDivider, { backgroundColor: cardDivider }]} />
                   ) : null}
 
-                  {showAvg ? (
-                    <View style={[styles.statCol, showSpent && styles.statColRight]}>
-                      <Text style={[styles.statLabel, { color: subInk }]}>
-                        {m.balanceMinor < 0
-                          ? 'SHORTFALL'
-                          : m.isPeriodEnded
-                            ? 'BUDGET'
-                            : bn
-                              ? 'PROTIDIN BUDGET'
-                              : 'AVG BUDGET / DAY'}
-                      </Text>
+                  {showRight ? (
+                    <View style={[styles.statCol, showLeft && styles.statColRight]}>
+                      <Text style={[styles.statLabel, { color: subInk }]}>{rightLabel}</Text>
                       <Text
                         numberOfLines={1}
                         style={[
                           styles.statValue,
-                          { color: m.balanceMinor < 0 ? '#D92D20' : ink },
+                          {
+                            color:
+                              cfg.rightStat === 'daily_budget' && m.balanceMinor < 0
+                                ? '#D92D20'
+                                : ink,
+                          },
                         ]}
                       >
-                        {m.balanceMinor < 0
-                          ? fmt(-m.balanceMinor)
-                          : m.isPeriodEnded
-                            ? 'Renew'
-                            : fmt(m.avgDailyBudgetLeftMinor)}
+                        {rightValue}
                       </Text>
                     </View>
                   ) : null}
@@ -301,10 +360,10 @@ export const WalletRail = React.memo(function WalletRail({
 const styles = StyleSheet.create({
   card: {
     paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingTop: 12,
+    paddingBottom: 10,
     borderRadius: 24,
-    gap: 6,
+    gap: 5,
   },
   topRow: {
     flexDirection: 'row',
@@ -332,17 +391,17 @@ const styles = StyleSheet.create({
   },
   balance: {
     letterSpacing: -1,
-    fontSize: 34,
+    fontSize: 33,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
-    marginBottom: 4,
+    marginTop: 1,
+    marginBottom: 3,
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderTopWidth: 1,
-    paddingTop: 10,
+    paddingTop: 8,
     gap: 12,
   },
   statCol: {
@@ -354,7 +413,7 @@ const styles = StyleSheet.create({
   },
   statDivider: {
     width: 1,
-    height: 26,
+    height: 24,
   },
   statLabel: {
     fontSize: 10,
@@ -371,7 +430,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 7,
-    paddingTop: 10,
+    paddingTop: 8,
   },
   dot: {
     height: 7,

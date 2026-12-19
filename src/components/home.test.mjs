@@ -15,7 +15,7 @@ vi.mock('expo-router',()=>({router:{},usePathname:()=>'/',useLocalSearchParams:(
 vi.mock('expo-haptics',()=>({}));
 vi.mock('@expo/vector-icons',()=>({Ionicons:()=>null}));
 vi.mock('react-native-safe-area-context',async()=>({SafeAreaView:(await import('react-native-web')).View,useSafeAreaInsets:()=>({top:0,left:0,right:0,bottom:0})}));
-vi.mock('@/components/Preferences',()=>({usePreferences:()=>({value:{language:'English'}})}));
+vi.mock('@/components/Preferences',async(importOriginal)=>({...(await importOriginal()),usePreferences:()=>({value:{language:'English'}})}));
 vi.mock('@/data/account',()=>({}));
 vi.mock('@/data/sqlite',()=>({}));
 vi.mock('@/store/SpendlyContext',()=>({useSpendly:()=>({wallets:data.wallet?[data.wallet]:[],activeWallet:data.wallet,transactions:data.entries,isCloudConfigured:false})}));

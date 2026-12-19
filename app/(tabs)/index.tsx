@@ -44,7 +44,7 @@ const nav = [
   ['Insights', 'bar-chart-outline', '/analytics'],
   ['More', 'ellipsis-horizontal', null],
 ] as const;
-const QUICK_CATEGORIES = ['Food', 'Transport', 'Coffee', 'Bills', 'Shopping'] as const;
+const QUICK_CATEGORIES = ['Food', 'Transport', 'Shopping', 'Bills', 'Personal'] as const;
 const errors = {
   empty: 'Enter an amount',
   invalid: 'Finish the calculation',
@@ -176,7 +176,8 @@ function Calculator() {
   const { body, pad, wide, gap, size } = homeLayout(
     width - inset.left - inset.right,
     height - inset.top - inset.bottom,
-    wallets.length > 1
+    wallets.length > 1,
+    showQuickCategories !== false ? 44 : 8
   );
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
@@ -365,9 +366,9 @@ function Calculator() {
 
   const preview = result.ok && result.hasOperator && !limited;
   const overview = (
-    <View style={{ width: body, gap: 6 }}>
+    <View style={{ width: body, gap: 4 }}>
       <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} />
-      <View style={{ minHeight: 80, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
+      <View style={{ minHeight: 68, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
         <ScrollView
           ref={scroll}
           horizontal
@@ -410,7 +411,7 @@ function Calculator() {
       </View>
       <View
         accessibilityLiveRegion="polite"
-        style={{ height: 46, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+        style={{ height: 32, flexDirection: 'row', alignItems: 'center', gap: 8 }}
       >
         {receipt && !message && !limited ? (
           <Animated.View
@@ -527,10 +528,10 @@ function Calculator() {
               backgroundColor: pressed ? t.keyBg : undefined,
               borderRadius: 12,
               flex: 1,
-              minHeight: 54,
+              minHeight: 48,
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 3,
+              gap: 2,
             })}
           >
             <Ionicons name={icon} size={21} color={t.textPrimary} />
@@ -597,7 +598,7 @@ function Calculator() {
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          paddingVertical: 10,
+          paddingVertical: 6,
           alignItems: 'center',
           flexDirection: wide ? 'row' : 'column',
           justifyContent: wide ? 'center' : 'space-between',
