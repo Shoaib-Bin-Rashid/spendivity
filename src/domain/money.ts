@@ -1,10 +1,18 @@
 export const MAX_SAFE_MINOR = 999_999_999_999; // Existing per-entry ceiling in minor units
 
 const CURRENCY_PREFIX: Record<string, string> = {
-  BDT: 'Tk ',
   USD: '$',
+  BDT: 'Tk ',
   EUR: 'EUR ',
   GBP: 'GBP ',
+  INR: 'INR ',
+  AED: 'AED ',
+  SAR: 'SAR ',
+  CAD: 'C$',
+  AUD: 'A$',
+  SGD: 'S$',
+  MYR: 'RM ',
+  JPY: 'JPY ',
 };
 
 /**

@@ -154,9 +154,9 @@ function Calculator() {
   } = usePreferences();
   const label = useCallback(
     (key: Key) =>
-      language === 'Banglish' && key === 'Income'
+      language === 'Bangla' && key === 'Income'
         ? 'Ay'
-        : language === 'Banglish' && key === 'Spend'
+        : language === 'Bangla' && key === 'Spend'
           ? 'Khoroch'
           : (labels[key] ?? key),
     [language]
@@ -177,10 +177,7 @@ function Calculator() {
     height - inset.top - inset.bottom,
     wallets.length > 1
   );
-  const openWallet = useCallback(
-    () => router.navigate({ pathname: '/wallets', params: { action: 'Budgets' } }),
-    []
-  );
+  const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
   const [sheet, show] = useState<'More' | 'Details' | null>(null);
 

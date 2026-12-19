@@ -25,15 +25,16 @@ export const WalletRail = React.memo(function WalletRail({
     value: { mask, language },
     save: savePref,
   } = usePreferences();
-  const bn = language === 'Banglish';
+  const bn = language === 'Bangla';
   const rail = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const selected = Math.max(
     0,
     wallets.findIndex((w) => w.id === activeWallet?.id)
   );
   const multiple = wallets.length > 1;
-  const size = multiple ? Math.round(width * 0.86) : width;
-  const stride = size + 10;
+  // Keep full normal wallet card width even when multiple wallets exist (zero shrinking!)
+  const size = width;
+  const stride = size + 12;
   const accent = theme.isDark ? '#F5F7FA' : '#0E2419';
   const iconAccent = theme.isDark ? '#30D158' : '#0E2419';
   const avgAccent = theme.isDark ? '#6EE7B7' : '#0E2419';
@@ -82,7 +83,7 @@ export const WalletRail = React.memo(function WalletRail({
         showsHorizontalScrollIndicator={false}
         decelerationRate="fast"
         style={{ width, flexGrow: 0 }}
-        contentContainerStyle={{ gap: 10, paddingRight: width - size }}
+        contentContainerStyle={{ gap: 12 }}
         onScrollBeginDrag={() => {
           if (multiple && !disabled) lock(true);
         }}
@@ -117,12 +118,18 @@ export const WalletRail = React.memo(function WalletRail({
                 {
                   width: size,
                   opacity: pressed ? 0.92 : 1,
-                  backgroundColor: current ? theme.walletBg : theme.keyBg,
+                  backgroundColor: current
+                    ? theme.walletBg
+                    : theme.isDark
+                      ? '#0E0F12'
+                      : theme.keyBg,
                   borderColor: current
                     ? theme.isDark
-                      ? 'rgba(255, 255, 255, 0.09)'
-                      : 'rgba(8, 117, 75, 0.12)'
-                    : 'transparent',
+                      ? 'rgba(48, 209, 88, 0.36)'
+                      : 'rgba(8, 117, 75, 0.16)'
+                    : theme.isDark
+                      ? 'rgba(255, 255, 255, 0.06)'
+                      : 'transparent',
                 },
               ]}
             >
@@ -223,22 +230,37 @@ export const WalletRail = React.memo(function WalletRail({
           style={styles.dotsRow}
         >
           {wallets.map((w, i) => (
-            <View
+            <Pressable
               key={w.id}
+              hitSlop={8}
+              onPress={() => !disabled && setActiveWalletId(w.id)}
               style={[
                 styles.dot,
                 {
-                  width: i === selected ? 18 : 6,
+                  width: i === selected ? 24 : 7,
                   backgroundColor:
                     i === selected
                       ? theme.isDark
-                        ? '#A4F2BF'
+                        ? '#30D158'
                         : '#08754B'
-                      : theme.border,
+                      : theme.isDark
+                        ? 'rgba(255, 255, 255, 0.36)'
+                        : 'rgba(14, 36, 25, 0.24)',
                 },
               ]}
             />
           ))}
+          <Text
+            style={{
+              marginLeft: 6,
+              fontSize: 11,
+              fontWeight: '600',
+              color: theme.isDark ? 'rgba(235, 235, 245, 0.55)' : 'rgba(14, 36, 25, 0.50)',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {selected + 1}/{wallets.length}
+          </Text>
         </View>
       )}
     </View>
@@ -318,11 +340,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 6,
-    paddingTop: 8,
+    gap: 7,
+    paddingTop: 10,
   },
   dot: {
-    height: 6,
-    borderRadius: 3,
+    height: 7,
+    borderRadius: 4,
   },
 });
