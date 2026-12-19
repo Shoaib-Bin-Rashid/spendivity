@@ -4,9 +4,21 @@ import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
+import { resolveWalletColor } from '@/theme/walletColors';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+function formatShortIsoDate(iso: string): string {
+  const parts = iso.split('-');
+  const m = Number.parseInt(parts[1] ?? '0', 10);
+  const d = Number.parseInt(parts[2] ?? '0', 10);
+  const month = SHORT_MONTHS[m - 1];
+  if (!month || !Number.isFinite(d) || d <= 0) return iso;
+  return `${month} ${d}`;
+}
 
 export const WalletRail = React.memo(function WalletRail({
   width,
@@ -22,7 +34,7 @@ export const WalletRail = React.memo(function WalletRail({
   const { wallets, activeWallet, transactions, todayIso, setActiveWalletId } = useSpendly();
   const theme = useSpendlyTheme();
   const {
-    value: { mask, language },
+    value: { mask, language, showEndDate, showSpentToday, showAvgBudget, walletColors },
     save: savePref,
   } = usePreferences();
   const bn = language === 'Bangla';
@@ -32,15 +44,8 @@ export const WalletRail = React.memo(function WalletRail({
     wallets.findIndex((w) => w.id === activeWallet?.id)
   );
   const multiple = wallets.length > 1;
-  // Keep full normal wallet card width even when multiple wallets exist (zero shrinking!)
   const size = width;
   const stride = size + 12;
-  // Active card uses crisp luminous mint (#E2F9EB) in both Light & Dark for effortless legibility
-  const activeInk = '#0B1F14';
-  const activeMutedInk = 'rgba(11, 31, 20, 0.62)';
-  const activeDivider = 'rgba(11, 31, 20, 0.12)';
-  const activePillBg = 'rgba(8, 117, 75, 0.13)';
-  const activePillText = '#065F3E';
 
   const inactiveInk = theme.textPrimary;
   const inactiveMutedInk = theme.textMuted;
@@ -48,7 +53,6 @@ export const WalletRail = React.memo(function WalletRail({
   const inactivePillBg = theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.07)';
   const inactivePillText = theme.textSecondary;
 
-  // Memoize per-wallet metrics so renders never allocate Date/Intl per frame
   const walletMetrics = useMemo(() => {
     const validToday =
       typeof todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
@@ -78,6 +82,11 @@ export const WalletRail = React.memo(function WalletRail({
     lock(false);
   }
 
+  const showSpent = showSpentToday !== false;
+  const showAvg = showAvgBudget !== false;
+  const showDate = showEndDate !== false;
+  const showStatsRow = showSpent || showAvg;
+
   return (
     <View>
       <ScrollView
@@ -106,11 +115,17 @@ export const WalletRail = React.memo(function WalletRail({
           const fmt = (n: number) =>
             mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
           const current = i === selected;
-          const ink = current ? activeInk : inactiveInk;
-          const subInk = current ? activeMutedInk : inactiveMutedInk;
-          const cardDivider = current ? activeDivider : inactiveDivider;
-          const cardPillBg = current ? activePillBg : inactivePillBg;
-          const cardPillText = current ? activePillText : inactivePillText;
+          const wColor = resolveWalletColor(w.id, w.kind, walletColors, i);
+
+          const ink = current ? wColor.ink : inactiveInk;
+          const subInk = current ? wColor.mutedInk : inactiveMutedInk;
+          const cardDivider = current ? wColor.divider : inactiveDivider;
+          const cardPillBg = current ? wColor.pillBg : inactivePillBg;
+          const cardPillText = current ? wColor.pillText : inactivePillText;
+
+          const daysLabel = m.isPeriodEnded
+            ? 'Ended · Renew'
+            : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}${showDate ? ` · ${formatShortIsoDate(w.budgetEndDate)}` : ''}`;
 
           return (
             <Pressable
@@ -118,31 +133,29 @@ export const WalletRail = React.memo(function WalletRail({
               testID={'wallet-' + i}
               accessibilityRole="button"
               accessibilityState={{ selected: current }}
-              accessibilityHint={current ? 'Open wallet details' : 'Select wallet'}
+              accessibilityHint={current ? 'Open wallets list' : 'Select wallet'}
               disabled={disabled}
               onPress={() => (current ? open() : setActiveWalletId(w.id))}
               style={({ pressed }) => [
                 styles.card,
                 {
                   width: size,
-                  opacity: pressed ? 0.92 : 1,
+                  opacity: pressed ? 0.93 : 1,
                   backgroundColor: current
-                    ? theme.walletBg
+                    ? wColor.cardBg
                     : theme.isDark
-                      ? '#1E2025'
+                      ? '#1C1E23'
                       : '#F2F3F5',
-                  borderWidth: current ? 2 : 1,
+                  borderWidth: 1,
                   borderColor: current
-                    ? theme.isDark
-                      ? '#34D399'
-                      : '#148458'
+                    ? 'rgba(0, 0, 0, 0.06)'
                     : theme.isDark
-                      ? 'rgba(255, 255, 255, 0.10)'
-                      : '#DDE3EC',
+                      ? 'rgba(255, 255, 255, 0.08)'
+                      : '#E2E8F0',
                 },
               ]}
             >
-              {/* Top Row: Wallet Identity + 1-Tap Privacy Toggle + Days Pill */}
+              {/* Top Row: Wallet Identity + 1-Tap Privacy Toggle + Days & End Date Pill */}
               <View style={styles.topRow}>
                 <Ionicons
                   name={w.kind === 'bank' ? 'business-outline' : 'wallet-outline'}
@@ -172,9 +185,7 @@ export const WalletRail = React.memo(function WalletRail({
 
                 <View style={[styles.daysPill, { backgroundColor: cardPillBg }]}>
                   <Text style={[styles.daysPillText, { color: cardPillText }]}>
-                    {m.isPeriodEnded
-                      ? 'Ended · Renew'
-                      : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}`}
+                    {daysLabel}
                   </Text>
                 </View>
               </View>
@@ -189,44 +200,52 @@ export const WalletRail = React.memo(function WalletRail({
                 {fmt(m.balanceMinor)}
               </Text>
 
-              {/* Bottom: Clean 2-Column Spent Today / Avg per Day Strip */}
-              <View style={[styles.statsRow, { borderTopColor: cardDivider }]}>
-                <View style={styles.statCol}>
-                  <Text style={[styles.statLabel, { color: subInk }]}>
-                    {bn ? 'AJKER KHOROCH' : 'SPENT TODAY'}
-                  </Text>
-                  <Text numberOfLines={1} style={[styles.statValue, { color: ink }]}>
-                    {fmt(m.todayExpenseMinor)}
-                  </Text>
-                </View>
+              {/* Bottom: Clean Configurable Spent Today / Avg Budget per Day Strip */}
+              {showStatsRow ? (
+                <View style={[styles.statsRow, { borderTopColor: cardDivider }]}>
+                  {showSpent ? (
+                    <View style={styles.statCol}>
+                      <Text style={[styles.statLabel, { color: subInk }]}>
+                        {bn ? 'AJKER KHOROCH' : 'SPENT TODAY'}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.statValue, { color: ink }]}>
+                        {fmt(m.todayExpenseMinor)}
+                      </Text>
+                    </View>
+                  ) : null}
 
-                <View style={[styles.statDivider, { backgroundColor: cardDivider }]} />
+                  {showSpent && showAvg ? (
+                    <View style={[styles.statDivider, { backgroundColor: cardDivider }]} />
+                  ) : null}
 
-                <View style={[styles.statCol, styles.statColRight]}>
-                  <Text style={[styles.statLabel, { color: subInk }]}>
-                    {m.balanceMinor < 0
-                      ? 'SHORTFALL'
-                      : m.isPeriodEnded
-                        ? 'BUDGET'
-                        : bn
-                          ? 'PROTIDIN AVG'
-                          : 'AVG / DAY'}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.statValue,
-                      { color: m.balanceMinor < 0 ? '#D92D20' : ink },
-                    ]}
-                  >
-                    {m.balanceMinor < 0
-                      ? fmt(-m.balanceMinor)
-                      : m.isPeriodEnded
-                        ? 'Renew'
-                        : fmt(m.avgDailyBudgetLeftMinor)}
-                  </Text>
+                  {showAvg ? (
+                    <View style={[styles.statCol, showSpent && styles.statColRight]}>
+                      <Text style={[styles.statLabel, { color: subInk }]}>
+                        {m.balanceMinor < 0
+                          ? 'SHORTFALL'
+                          : m.isPeriodEnded
+                            ? 'BUDGET'
+                            : bn
+                              ? 'PROTIDIN BUDGET'
+                              : 'AVG BUDGET / DAY'}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.statValue,
+                          { color: m.balanceMinor < 0 ? '#D92D20' : ink },
+                        ]}
+                      >
+                        {m.balanceMinor < 0
+                          ? fmt(-m.balanceMinor)
+                          : m.isPeriodEnded
+                            ? 'Renew'
+                            : fmt(m.avgDailyBudgetLeftMinor)}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-              </View>
+              ) : null}
             </Pressable>
           );
         })}
@@ -238,27 +257,30 @@ export const WalletRail = React.memo(function WalletRail({
           accessibilityLabel={`${activeWallet?.name}, wallet ${selected + 1} of ${wallets.length}`}
           style={styles.dotsRow}
         >
-          {wallets.map((w, i) => (
-            <Pressable
-              key={w.id}
-              hitSlop={8}
-              onPress={() => !disabled && setActiveWalletId(w.id)}
-              style={[
-                styles.dot,
-                {
-                  width: i === selected ? 24 : 7,
-                  backgroundColor:
-                    i === selected
-                      ? theme.isDark
-                        ? '#30D158'
-                        : '#08754B'
-                      : theme.isDark
-                        ? 'rgba(255, 255, 255, 0.36)'
-                        : 'rgba(14, 36, 25, 0.24)',
-                },
-              ]}
-            />
-          ))}
+          {wallets.map((w, i) => {
+            const wColor = resolveWalletColor(w.id, w.kind, walletColors, i);
+            return (
+              <Pressable
+                key={w.id}
+                hitSlop={8}
+                onPress={() => !disabled && setActiveWalletId(w.id)}
+                style={[
+                  styles.dot,
+                  {
+                    width: i === selected ? 24 : 7,
+                    backgroundColor:
+                      i === selected
+                        ? theme.isDark
+                          ? wColor.dotDark
+                          : wColor.dotLight
+                        : theme.isDark
+                          ? 'rgba(255, 255, 255, 0.34)'
+                          : 'rgba(14, 36, 25, 0.22)',
+                  },
+                ]}
+              />
+            );
+          })}
           <Text
             style={{
               marginLeft: 6,
@@ -282,7 +304,6 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 12,
     borderRadius: 24,
-    borderWidth: 1,
     gap: 6,
   },
   topRow: {
@@ -338,7 +359,7 @@ const styles = StyleSheet.create({
   statLabel: {
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.65,
   },
   statValue: {
     fontSize: 15,

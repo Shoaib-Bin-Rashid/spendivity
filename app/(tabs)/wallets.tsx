@@ -29,13 +29,22 @@ import {
 import { WALLET_KIND_LABELS, type Wallet, type WalletKind } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
+import {
+  resolveWalletColor,
+  WALLET_COLOR_IDS,
+  WALLET_COLOR_THEMES,
+  type WalletColorId,
+} from '@/theme/walletColors';
 
 const WALLET_KINDS: readonly WalletKind[] = ['main', 'cash', 'bank', 'bkash', 'nagad', 'custom'];
 const CURRENCY_OPTIONS = ['BDT', 'USD', 'EUR', 'GBP'] as const;
 
 export default function WalletsScreen() {
   const theme = useSpendlyTheme();
-  const {value:{currency}}=usePreferences();
+  const {
+    value: { currency, walletColors },
+    save: savePrefs,
+  } = usePreferences();
   const [newCurrency,setCurrency]=useState<string>(currency);
   React.useEffect(() => {
     setCurrency(currency);
@@ -297,6 +306,27 @@ export default function WalletsScreen() {
     );
   };
 
+  async function swapWalletOrder(index: number, delta: -1 | 1) {
+    const targetIdx = index + delta;
+    const current = wallets[index];
+    const neighbor = wallets[targetIdx];
+    if (!current || !neighbor) return;
+    const ordered = wallets.map((w, idx) => ({ id: w.id, rank: idx * 10 }));
+    const a = ordered[index];
+    const b = ordered[targetIdx];
+    if (!a || !b) return;
+    const tmp = a.rank;
+    a.rank = b.rank;
+    b.rank = tmp;
+    await Promise.all(
+      ordered.map((item) => updateWallet(item.id, { sortRank: item.rank }).catch(() => undefined))
+    );
+  }
+
+  function setWalletColor(walletId: string, colorId: WalletColorId) {
+    savePrefs({ walletColors: { ...walletColors, [walletId]: colorId } });
+  }
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -324,44 +354,52 @@ export default function WalletsScreen() {
           </View>
         </View>
 
-        {wallets.map((w) => {
-          const metrics = computeWalletMetrics(w, transactions, dayInZone(new Date().toISOString(),w.timeZone));
+        {wallets.map((w, idx) => {
+          const metrics = computeWalletMetrics(w, transactions, dayInZone(new Date().toISOString(), w.timeZone));
           const isActive = w.id === activeWalletId;
+          const wColor = resolveWalletColor(w.id, w.kind, walletColors, idx);
           return (
             <Pressable
               key={w.id}
-              onPress={() => {setActiveWalletId(w.id);router.navigate('/')}}
+              onPress={() => {
+                setActiveWalletId(w.id);
+                router.navigate('/');
+              }}
               style={[
                 styles.walletCard,
                 {
                   backgroundColor: theme.surface,
-                  borderColor: isActive ? theme.accent : theme.border,
+                  borderColor: isActive ? wColor.swatch : theme.border,
                 },
               ]}
             >
               <View style={styles.cardTop}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.walletName, { color: theme.textPrimary }]}>{w.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={{
+                        width: 11,
+                        height: 11,
+                        borderRadius: 6,
+                        backgroundColor: wColor.swatch,
+                      }}
+                    />
+                    <Text style={[styles.walletName, { color: theme.textPrimary }]}>{w.name}</Text>
+                  </View>
                   <Text style={[styles.walletMeta, { color: theme.textMuted }]}>
-                    {WALLET_KIND_LABELS[w.kind]} · {w.budgetStartDate} to {w.budgetEndDate} · {w.timeZone??'Device time'}
+                    {WALLET_KIND_LABELS[w.kind]} · {w.budgetStartDate} to {w.budgetEndDate}
                   </Text>
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   {isActive ? (
-                    <View style={[styles.activeTag, { backgroundColor: theme.incomeBg }]}>
-                      <Text style={{ color: theme.income, fontSize: 11, fontWeight: '700' }}>
+                    <View style={[styles.activeTag, { backgroundColor: wColor.cardBg }]}>
+                      <Text style={{ color: wColor.ink, fontSize: 11, fontWeight: '700' }}>
                         Active
                       </Text>
                     </View>
                   ) : null}
-                  <Pressable onPress={() => openEditWalletModal(w)} hitSlop={8}>
-                    <Ionicons name="create-outline" size={16} color={theme.textMuted} />
-                  </Pressable>
                   {wallets.length > 1 ? (
-                    <Pressable
-                      onPress={() => confirmDeleteWallet(w.id, w.name)}
-                      hitSlop={8}
-                    >
+                    <Pressable onPress={() => confirmDeleteWallet(w.id, w.name)} hitSlop={8}>
                       <Ionicons name="trash-outline" size={16} color={theme.textMuted} />
                     </Pressable>
                   ) : null}
@@ -372,20 +410,106 @@ export default function WalletsScreen() {
                 {formatMinor(metrics.balanceMinor, w.currencyCode)}
               </Text>
 
-              <View style={styles.walletFooter}>
-                <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
-                  {metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} ·{' '}
-                  {formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, {
-                    hideZeroDecimals: true,
-                  })}
-                  /day
-                </Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                {metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} · Avg budget{' '}
+                {formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, {
+                  hideZeroDecimals: true,
+                })}
+                /day
+              </Text>
 
-                <Pressable accessibilityRole="button" style={{padding:12,minHeight:48}} onPress={()=>{openEditWalletModal(w);selectPeriod(w,30)}}><Text style={{color:theme.textPrimary}}>Renew</Text></Pressable>
-              </View>
-              <View style={{flexDirection:'row',gap:12,flexWrap:'wrap'}}>
-               {wallets[0]?.id!==w.id&&<Pressable onPress={()=>void changeWallet(w,{sortRank:Math.min(0,...wallets.map(x=>x.sortRank??0))-1})} style={{padding:12,minHeight:48}}><Text style={{color:theme.textPrimary}}>Move first</Text></Pressable>}
-               {wallets.length>1&&<Pressable onPress={()=>void changeWallet(w,{archived:true})} style={{padding:12,minHeight:48}}><Text style={{color:theme.textPrimary}}>Archive</Text></Pressable>}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                {wallets.length > 1 ? (
+                  <>
+                    <Pressable
+                      accessibilityLabel={`Move ${w.name} up`}
+                      disabled={idx === 0}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        void swapWalletOrder(idx, -1);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 10,
+                        backgroundColor: theme.surfaceElevated,
+                        opacity: idx === 0 ? 0.35 : 1,
+                      }}
+                    >
+                      <Ionicons name="arrow-up-outline" size={15} color={theme.textPrimary} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Move ${w.name} down`}
+                      disabled={idx === wallets.length - 1}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        void swapWalletOrder(idx, 1);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 10,
+                        backgroundColor: theme.surfaceElevated,
+                        opacity: idx === wallets.length - 1 ? 0.35 : 1,
+                      }}
+                    >
+                      <Ionicons name="arrow-down-outline" size={15} color={theme.textPrimary} />
+                    </Pressable>
+                  </>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    openEditWalletModal(w);
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: theme.surfaceElevated,
+                  }}
+                >
+                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>Edit</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    openEditWalletModal(w);
+                    selectPeriod(w, 30);
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: theme.surfaceElevated,
+                  }}
+                >
+                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '700' }}>Renew</Text>
+                </Pressable>
+
+                {wallets.length > 1 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      void changeWallet(w, { archived: true });
+                    }}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: 10,
+                      backgroundColor: theme.surfaceElevated,
+                    }}
+                  >
+                    <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                      Archive
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </Pressable>
           );
@@ -407,6 +531,53 @@ export default function WalletsScreen() {
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit Wallet</Text>
+
+              {editingWallet ? (
+                <>
+                  <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Card Color</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                    {WALLET_COLOR_IDS.map((cid) => {
+                      const cTheme = WALLET_COLOR_THEMES[cid];
+                      const currentTheme = resolveWalletColor(
+                        editingWallet.id,
+                        editingWallet.kind,
+                        walletColors
+                      );
+                      const picked = currentTheme.id === cid;
+                      return (
+                        <Pressable
+                          key={cid}
+                          accessibilityLabel={`Color ${cTheme.label}`}
+                          onPress={() => setWalletColor(editingWallet.id, cid)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 999,
+                            backgroundColor: cTheme.cardBg,
+                            borderWidth: picked ? 2 : 1,
+                            borderColor: picked ? cTheme.dotLight : 'transparent',
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 5,
+                              backgroundColor: cTheme.swatch,
+                            }}
+                          />
+                          <Text style={{ color: cTheme.ink, fontSize: 12, fontWeight: '700' }}>
+                            {cTheme.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
 
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Wallet Name</Text>
               <TextInput

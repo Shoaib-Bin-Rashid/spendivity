@@ -44,6 +44,7 @@ const nav = [
   ['Insights', 'bar-chart-outline', '/analytics'],
   ['More', 'ellipsis-horizontal', null],
 ] as const;
+const QUICK_CATEGORIES = ['Food', 'Transport', 'Coffee', 'Bills', 'Shopping'] as const;
 const errors = {
   empty: 'Enter an amount',
   invalid: 'Finish the calculation',
@@ -119,8 +120,8 @@ const CalcKey = React.memo(function CalcKey({
       >
         {k === 'BACKSPACE' || k === 'Note' ? (
           <Ionicons
-            name={k === 'Note' ? 'create-outline' : 'backspace-outline'}
-            size={size * 0.43}
+            name={k === 'Note' ? 'document-text-outline' : 'backspace-outline'}
+            size={size * 0.4}
             color={fg}
           />
         ) : (
@@ -150,7 +151,7 @@ export default function Home() {
 function Calculator() {
   const t = useSpendlyTheme();
   const {
-    value: { haptics, keyHaptics, reducedMotion, mask, language },
+    value: { haptics, keyHaptics, reducedMotion, mask, language, showQuickCategories },
   } = usePreferences();
   const label = useCallback(
     (key: Key) =>
@@ -464,6 +465,49 @@ function Calculator() {
 
   const keypad = (
     <View style={{ width: pad, gap }}>
+      {showQuickCategories !== false ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 7, paddingHorizontal: 2, paddingBottom: 2 }}
+          style={{ flexGrow: 0 }}
+        >
+          {QUICK_CATEGORIES.map((cat) => {
+            const active = meta.category === cat;
+            return (
+              <Pressable
+                key={cat}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  if (keyHaptics && Platform.OS !== 'web') {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                  }
+                  edit({ ...meta, category: active ? '' : cat });
+                }}
+                style={{
+                  paddingHorizontal: 13,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: active ? t.accent : t.keyBg,
+                  borderWidth: 1,
+                  borderColor: active ? t.accent : 'transparent',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: active ? '#FFFFFF' : t.textSecondary,
+                  }}
+                >
+                  {cat}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
       <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: t.border }}>
         {nav.map(([name, icon, url]) => (
           <Pressable

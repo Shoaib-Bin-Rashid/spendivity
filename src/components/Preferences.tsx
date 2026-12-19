@@ -4,6 +4,7 @@ import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 import { getSyncMeta, setSyncMeta } from '@/data/sqlite';
 import { useSpendlyTheme } from '@/theme/tokens';
+import { WALLET_COLOR_IDS, type WalletColorId } from '@/theme/walletColors';
 
 export const PRIMARY_LANGUAGES = ['English', 'Bangla'] as const;
 export const EXTRA_LANGUAGES = ['Hindi', 'Arabic', 'Spanish', 'French'] as const;
@@ -36,6 +37,11 @@ const schema = z.object({
   currency: currencySchema,
   language: languageSchema,
   showPace: z.boolean().default(false),
+  showEndDate: z.boolean().default(true),
+  showSpentToday: z.boolean().default(true),
+  showAvgBudget: z.boolean().default(true),
+  showQuickCategories: z.boolean().default(true),
+  walletColors: z.record(z.string(), z.enum(WALLET_COLOR_IDS)).default({}),
 });
 
 export type Settings = z.infer<typeof schema>;
@@ -48,6 +54,11 @@ const initial: Settings = {
   currency: 'USD',
   language: 'English',
   showPace: false,
+  showEndDate: true,
+  showSpentToday: true,
+  showAvgBudget: true,
+  showQuickCategories: true,
+  walletColors: {},
 };
 
 function detectRegionDefaults(): { currency: string; language: AppLanguage; regionLabel: string } {
@@ -202,6 +213,10 @@ export function PreferencesForm() {
         {(
           [
             ['mask', 'Hide amounts on wallet cards'],
+            ['showEndDate', 'Show budget end date on badge'],
+            ['showSpentToday', 'Show Spent Today on card'],
+            ['showAvgBudget', 'Show Avg Budget / Day on card'],
+            ['showQuickCategories', 'Show Quick Category bar on Home'],
             ['reducedMotion', 'Reduce animations (instant snap)'],
             ['showPace', 'Show pace and streak in Insights'],
           ] as const
