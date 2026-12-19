@@ -1,0 +1,840 @@
+import {endOfMonth} from '@/domain/periods';
+import {usePreferences} from '@/components/Preferences';
+import {dayInZone,instantInZone} from '@/domain/calendar';
+import {router,useLocalSearchParams} from 'expo-router';
+import {generateUuidV4} from '@/domain/types';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useRef, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { computeWalletMetrics } from '@/domain/ledger';
+import {
+  addDaysToIsoDate,
+  formatMinor,
+  isValidCalendarIsoDate,
+  parseAmountToMinor,
+  toLocalIsoDate,
+} from '@/domain/money';
+import { WALLET_KIND_LABELS, type Wallet, type WalletKind } from '@/domain/types';
+import { useSpendly } from '@/store/SpendlyContext';
+import { useSpendlyTheme } from '@/theme/tokens';
+
+const WALLET_KINDS: readonly WalletKind[] = ['main', 'cash', 'bank', 'bkash', 'nagad', 'custom'];
+const CURRENCY_OPTIONS = ['BDT', 'USD', 'EUR', 'GBP'] as const;
+
+export default function WalletsScreen() {
+  const theme = useSpendlyTheme();
+  const {value:{currency}}=usePreferences();
+  const [newCurrency,setCurrency]=useState<string>(currency);
+  const {
+    todayIso,
+    wallets,allWallets,
+    transactions,
+    activeWalletId,
+    setActiveWalletId,
+    createWallet,
+    updateWallet,
+    updateWalletDuration,
+    deleteWallet,
+    addTransaction,
+  } = useSpendly();
+
+  const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editKind, setEditKind] = useState<WalletKind>('main');
+  const [editCurrency, setEditCurrency] = useState('BDT');
+  const [editStartDate, setEditStartDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editWalletError, setEditWalletError] = useState<string | null>(null);
+  const [savingWallet, setSavingWallet] = useState(false);
+  const editWalletRef = useRef(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<WalletKind>('cash');
+  const [balanceText, setBalanceText] = useState('');
+  const [durationText, setDurationText] = useState('30');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const createRef = useRef(false);
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [fromWalletId, setFromWalletId] = useState<string>(wallets[0]?.id ?? '');
+  const [toWalletId, setToWalletId] = useState<string>(wallets[1]?.id ?? '');
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [transferring, setTransferring] = useState(false);
+  const transferRef = useRef(false);
+
+  const [renew,setRenew]=useState(false);
+  const [correction,setCorrection]=useState('');
+  const adjustmentId=useRef('');
+  const openEditWalletModal = (w: Wallet) => {
+    setRenew(false);setCorrection('');adjustmentId.current=generateUuidV4();
+    setEditingWallet(w);
+    setEditName(w.name);
+    setEditKind(w.kind);
+    setEditCurrency(w.currencyCode);
+    setEditStartDate(w.budgetStartDate);
+    setEditEndDate(w.budgetEndDate);
+    setEditWalletError(null);
+  };
+
+  const handleSaveWalletEdit = async () => {
+    if (!editingWallet || editWalletRef.current) return;
+    setEditWalletError(null);
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setEditWalletError('Wallet name cannot be empty.');
+      return;
+    }
+    const start = editStartDate.trim();
+    const end = editEndDate.trim();
+    if (!isValidCalendarIsoDate(start) || !isValidCalendarIsoDate(end)) {
+      setEditWalletError('Enter real calendar dates (YYYY-MM-DD).');
+      return;
+    }
+    if (end < start) {
+      setEditWalletError('End date cannot be earlier than start date.');
+      return;
+    }
+
+    editWalletRef.current = true;
+    setSavingWallet(true);
+    try {
+      await updateWallet(editingWallet.id, {
+        name: trimmedName,expectedUpdatedAt:editingWallet.updatedAt,renew,
+        kind: editKind,
+        currencyCode: editCurrency,
+        budgetStartDate: start,
+        budgetEndDate: end,
+      });
+      setEditingWallet(null);
+    } catch (err) {
+      setEditWalletError(err instanceof Error ? err.message : 'Could not update wallet.');
+    } finally {
+      editWalletRef.current = false;
+      setSavingWallet(false);
+    }
+  };
+
+  const openCreateModal = () => {
+    setFormError(null);
+    setName('');
+    setBalanceText('');
+    setDurationText('30');
+    setCurrency(currency);setCreateOpen(true);
+  };
+
+  const [transferDate,setTransferDate]=useState(todayIso);
+  const [notice,setNotice]=useState('');
+  const transferId=useRef('');
+  const {action}=useLocalSearchParams<{action?:string}>();
+  const openTransferModal = () => {
+    transferId.current=generateUuidV4();
+    setTransferDate(todayIso);
+    setTransferError(null);
+    setTransferAmount('');
+    setTransferNote('');
+    setFromWalletId(activeWalletId ?? wallets[0]?.id ?? '');
+    setToWalletId(wallets.find(w=>w.id!==activeWalletId)?.id ?? '');
+    setTransferOpen(true);
+  };
+
+  React.useEffect(()=>{
+    if(!action) return;
+    if(action==='Transfers'){
+      if(wallets.length>1) openTransferModal();
+      else setNotice('Create a second wallet in the same currency to transfer.');
+    }else if(action==='Budgets'){
+      const wallet=wallets.find(w=>w.id===activeWalletId);
+      if(wallet)openEditWalletModal(wallet);
+    }
+    router.setParams({action:undefined});
+  },[action]);
+  const handleCreateWallet = async () => {
+    if (createRef.current) return;
+    setFormError(null);
+    const minor = balanceText.trim() ? parseAmountToMinor(balanceText) : 0;
+    if (minor === null) {
+      setFormError('Enter a valid starting balance.');
+      return;
+    }
+    const days = Number(durationText);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      setFormError('Duration must be between 1 and 365 days.');
+      return;
+    }
+
+    createRef.current = true;
+    setCreating(true);
+    try {
+      await createWallet({
+        name: name.trim() || WALLET_KIND_LABELS[kind],
+        kind,
+        currencyCode:newCurrency,initialBalanceMinor: minor,
+        durationDays: days,
+      });
+      setCreateOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not create wallet.');
+    } finally {
+      createRef.current = false;
+      setCreating(false);
+    }
+  };
+
+  const handleTransfer = async () => {
+    if (transferRef.current) return;
+    setTransferError(null);
+    const fromWallet = wallets.find((w) => w.id === fromWalletId);
+    const toWallet = wallets.find((w) => w.id === toWalletId);
+    if (!fromWallet || !toWallet || fromWalletId === toWalletId) {
+      setTransferError('Choose two different active wallets.');
+      return;
+    }
+    if (fromWallet.currencyCode !== toWallet.currencyCode) {
+      setTransferError(
+        `Transfers require matching currencies (${fromWallet.currencyCode} vs ${toWallet.currencyCode}).`
+      );
+      return;
+    }
+    const minor = parseAmountToMinor(transferAmount);
+    if (minor === null || minor <= 0) {
+      setTransferError('Enter a valid transfer amount.');
+      return;
+    }
+
+    const now=new Date().toISOString();
+    const when=transferDate===dayInZone(now,fromWallet.timeZone)?now:instantInZone(transferDate+' 12:00',fromWallet.timeZone);
+    if(!when||Date.parse(when)>Date.now()||[fromWallet,toWallet].some(w=>dayInZone(when,w.timeZone)<dayInZone(w.createdAt,w.timeZone))){
+      setTransferError('Choose a valid date when both wallets existed, through today.');return;
+    }
+    transferRef.current = true;
+    setTransferring(true);
+    try {
+      await addTransaction({
+        draftId:transferId.current,
+        occurredAt:when,
+        walletId: fromWalletId,
+        transferWalletId: toWalletId,
+        type: 'transfer',
+        amountMinor: minor,
+        category: 'Transfer',
+        note: transferNote.trim() || 'Wallet transfer',
+      });
+      setTransferOpen(false);
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Transfer failed.');
+    } finally {
+      transferRef.current = false;
+      setTransferring(false);
+    }
+  };
+
+  async function changeWallet(w:Wallet,change:{archived?:boolean;sortRank?:number}){
+    try{await updateWallet(w.id,{...change,expectedUpdatedAt:w.updatedAt});setNotice('')}
+    catch(err){setNotice(err instanceof Error?err.message:'Unable to update wallet.')}
+  }
+  async function adjust(increase:boolean){
+    if(editWalletRef.current||!editingWallet)return;
+    const amountMinor=parseAmountToMinor(correction);
+    if(!amountMinor){setEditWalletError('Enter a positive correction.');return}
+    editWalletRef.current=true;
+    try{
+      await addTransaction({walletId:editingWallet.id,type:increase?'income':'expense',amountMinor,
+        draftId:adjustmentId.current,category:'Balance adjustment · '+(increase?'Increase':'Decrease'),note:'Balance correction'});
+      setEditingWallet(null);setNotice('Correction recorded in History.');
+    }catch{setEditWalletError('Could not confirm correction. Check History before retrying.')}
+    finally{editWalletRef.current=false}
+  }
+  function selectPeriod(w:Wallet,days:number){
+    const today=dayInZone(new Date().toISOString(),w.timeZone);
+    setEditStartDate(today);
+    setEditEndDate(days?addDaysToIsoDate(today,days-1):endOfMonth(today));
+    setRenew(true);
+  }
+  const confirmDeleteWallet = (walletId: string, walletName: string) => {
+    if (wallets.length <= 1) {
+      Alert.alert('Cannot delete', 'Keep at least one active wallet.');
+      return;
+    }
+    if(transactions.some(x=>x.walletId===walletId||x.transferWalletId===walletId)){
+      setNotice('Wallet history is protected. Only empty wallets can be removed.');return;
+    }
+    const remove=()=>void deleteWallet(walletId).catch(()=>setNotice('Unable to remove this wallet.'));
+    if(Platform.OS==='web'){
+      if(window.confirm('Remove empty wallet '+walletName+'?'))remove();
+      return;
+    }
+    Alert.alert(
+      'Delete Wallet',
+      `Delete "${walletName}" if empty? This will sync across devices.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: remove,
+        },
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Pressable accessibilityRole="button" onPress={()=>router.navigate('/')} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:theme.textPrimary}}>‹ Calculator</Text></Pressable>
+        {!!notice&&<Pressable onPress={()=>setNotice('')}><Text style={{color:theme.textPrimary}}>{notice} · Dismiss</Text></Pressable>}
+        <View style={styles.headerRow}>
+          <Text style={[styles.heading, { color: theme.textPrimary }]}>Wallets</Text>
+          <View style={styles.headerActions}>
+            {wallets.length >= 2 ? (
+              <Pressable
+                onPress={openTransferModal}
+                style={[styles.iconBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <Ionicons name="swap-horizontal-outline" size={16} color={theme.textPrimary} />
+                <Text style={[styles.iconBtnText, { color: theme.textPrimary }]}>Transfer</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={openCreateModal}
+              style={[styles.iconBtn, { backgroundColor: theme.accent, borderColor: theme.accent }]}
+            >
+              <Ionicons name="add" size={18} color="#FFFFFF" />
+              <Text style={[styles.iconBtnText, { color: '#FFFFFF' }]}>New</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {wallets.map((w) => {
+          const metrics = computeWalletMetrics(w, transactions, dayInZone(new Date().toISOString(),w.timeZone));
+          const isActive = w.id === activeWalletId;
+          return (
+            <Pressable
+              key={w.id}
+              onPress={() => {setActiveWalletId(w.id);router.navigate('/')}}
+              style={[
+                styles.walletCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: isActive ? theme.accent : theme.border,
+                },
+              ]}
+            >
+              <View style={styles.cardTop}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.walletName, { color: theme.textPrimary }]}>{w.name}</Text>
+                  <Text style={[styles.walletMeta, { color: theme.textMuted }]}>
+                    {WALLET_KIND_LABELS[w.kind]} · {w.budgetStartDate} to {w.budgetEndDate} · {w.timeZone??'Device time'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  {isActive ? (
+                    <View style={[styles.activeTag, { backgroundColor: theme.incomeBg }]}>
+                      <Text style={{ color: theme.income, fontSize: 11, fontWeight: '700' }}>
+                        Active
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Pressable onPress={() => openEditWalletModal(w)} hitSlop={8}>
+                    <Ionicons name="create-outline" size={16} color={theme.textMuted} />
+                  </Pressable>
+                  {wallets.length > 1 ? (
+                    <Pressable
+                      onPress={() => confirmDeleteWallet(w.id, w.name)}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={theme.textMuted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
+              <Text style={[styles.walletBalance, { color: theme.textPrimary }]}>
+                {formatMinor(metrics.balanceMinor, w.currencyCode)}
+              </Text>
+
+              <View style={styles.walletFooter}>
+                <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                  {metrics.isPeriodEnded ? 'Period ended' : `${metrics.remainingDays}d left`} ·{' '}
+                  {formatMinor(metrics.avgDailyBudgetLeftMinor, w.currencyCode, {
+                    hideZeroDecimals: true,
+                  })}
+                  /day
+                </Text>
+
+                <Pressable accessibilityRole="button" style={{padding:12,minHeight:48}} onPress={()=>{openEditWalletModal(w);selectPeriod(w,30)}}><Text style={{color:theme.textPrimary}}>Renew</Text></Pressable>
+              </View>
+              <View style={{flexDirection:'row',gap:12,flexWrap:'wrap'}}>
+               {wallets[0]?.id!==w.id&&<Pressable onPress={()=>void changeWallet(w,{sortRank:Math.min(0,...wallets.map(x=>x.sortRank??0))-1})} style={{padding:12,minHeight:48}}><Text style={{color:theme.textPrimary}}>Move first</Text></Pressable>}
+               {wallets.length>1&&<Pressable onPress={()=>void changeWallet(w,{archived:true})} style={{padding:12,minHeight:48}}><Text style={{color:theme.textPrimary}}>Archive</Text></Pressable>}
+              </View>
+            </Pressable>
+          );
+        })}
+        {allWallets.filter(w=>w.archived).map(w=><Pressable key={w.id} accessibilityRole="button" onPress={()=>void changeWallet(w,{archived:false})} style={{minHeight:48,padding:16,backgroundColor:theme.surface,borderRadius:16}}><Text style={{color:theme.textPrimary}}>Restore archived wallet · {w.name}</Text></Pressable>)}
+      </ScrollView>
+
+      {/* Edit Wallet Modal */}
+      <Modal
+        visible={editingWallet !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditingWallet(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit Wallet</Text>
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Wallet Name</Text>
+              <TextInput
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Wallet name"
+                placeholderTextColor={theme.textMuted}
+                maxLength={60}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Type</Text>
+              <View style={styles.kindRow}>
+                {WALLET_KINDS.map((k) => {
+                  const active = editKind === k;
+                  return (
+                    <Pressable
+                      key={k}
+                      onPress={() => setEditKind(k)}
+                      style={[
+                        styles.kindChip,
+                        {
+                          backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                          borderColor: active ? theme.accent : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? '#FFFFFF' : theme.textPrimary,
+                          fontSize: 12,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {WALLET_KIND_LABELS[k]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Currency</Text>
+              <View style={styles.kindRow}>
+                {CURRENCY_OPTIONS.map((code) => {
+                  const active = editCurrency === code;
+                  return (
+                    <Pressable
+                      key={code}
+                      onPress={() => setEditCurrency(code)}
+                      style={[
+                        styles.kindChip,
+                        {
+                          backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                          borderColor: active ? theme.accent : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? '#FFFFFF' : theme.textPrimary,
+                          fontSize: 12,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {code}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                {renew?'New period starts':'Budget Start'} (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                value={editStartDate}
+                onChangeText={setEditStartDate}
+                maxLength={10}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                Budget End (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                value={editEndDate}
+                onChangeText={setEditEndDate}
+                maxLength={10}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+
+              <Text style={{color:theme.textSecondary}}>Renew from today. Save Wallet confirms the dates.</Text>
+              <View style={styles.kindRow}>{[7,15,30,0].map(days=><Pressable key={days} style={{padding:12,minHeight:48,backgroundColor:theme.keyBg,borderRadius:12}} onPress={()=>editingWallet&&selectPeriod(editingWallet,days)}><Text style={{color:theme.textPrimary}}>{days?days+'d':'Month end'}</Text></Pressable>)}</View>
+              {editingWallet?.periods?.map(p=><Text key={p.start} style={{color:theme.textSecondary}}>Previous · {p.start} to {p.end}</Text>)}
+              {editWalletError ? (
+                <Text style={{ color: theme.expense, fontSize: 13 }}>{editWalletError}</Text>
+              ) : null}
+
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => setEditingWallet(null)}
+                  style={[styles.modalBtn, { backgroundColor: theme.surfaceElevated }]}
+                >
+                  <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleSaveWalletEdit()}
+                  disabled={savingWallet}
+                  style={[
+                    styles.modalBtn,
+                    { backgroundColor: theme.accent, opacity: savingWallet ? 0.6 : 1 },
+                  ]}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                    {savingWallet ? 'Saving...' : 'Save Wallet'}
+                  </Text>
+                </Pressable>
+              </View>
+              <Text style={{color:theme.textSecondary}}>Record a separate balance correction in {editingWallet?.currencyCode}. This posts immediately and does not save other edits.</Text>
+              <TextInput value={correction} onChangeText={setCorrection} keyboardType="decimal-pad" accessibilityLabel="Balance correction" style={[styles.input,{color:theme.textPrimary,borderColor:theme.border}]}/>
+              <View style={styles.kindRow}>{[true,false].map(increase=><Pressable key={String(increase)} style={{padding:14,minHeight:48,backgroundColor:theme.keyBg,borderRadius:12}} onPress={()=>void adjust(increase)}><Text style={{color:theme.textPrimary}}>{increase?'Increase balance':'Decrease balance'}</Text></Pressable>)}</View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Create Wallet Modal */}
+      <Modal
+        visible={createOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>New Wallet</Text>
+
+              <View style={styles.kindRow}>
+                {WALLET_KINDS.map((k) => {
+                  const active = kind === k;
+                  return (
+                    <Pressable
+                      key={k}
+                      onPress={() => setKind(k)}
+                      style={[
+                        styles.kindChip,
+                        {
+                          backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                          borderColor: active ? theme.accent : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? '#FFFFFF' : theme.textPrimary,
+                          fontSize: 12,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {WALLET_KIND_LABELS[k]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.kindRow}>{CURRENCY_OPTIONS.map(c=><Pressable accessibilityRole="button" key={c} onPress={()=>setCurrency(c)} style={{minHeight:48,padding:14,borderRadius:12,backgroundColor:c===newCurrency?theme.accent:theme.keyBg}}><Text style={{color:c===newCurrency?'white':theme.textPrimary}}>{c}</Text></Pressable>)}</View>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder={`Wallet name (default: ${WALLET_KIND_LABELS[kind]})`}
+                placeholderTextColor={theme.textMuted}
+                maxLength={60}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+              <TextInput
+                value={balanceText}
+                onChangeText={setBalanceText}
+                placeholder={"Starting balance ("+newCurrency+")"}
+                placeholderTextColor={theme.textMuted}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+              <TextInput
+                value={durationText}
+                onChangeText={setDurationText}
+                placeholder="Budget duration in days (e.g. 30)"
+                placeholderTextColor={theme.textMuted}
+                keyboardType="number-pad"
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+
+              {formError ? <Text style={{ color: theme.expense, fontSize: 13 }}>{formError}</Text> : null}
+
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => setCreateOpen(false)}
+                  style={[styles.modalBtn, { backgroundColor: theme.surfaceElevated }]}
+                >
+                  <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleCreateWallet()}
+                  disabled={creating}
+                  style={[styles.modalBtn, { backgroundColor: theme.accent, opacity: creating ? 0.6 : 1 }]}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                    {creating ? 'Creating...' : 'Create'}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Transfer Modal */}
+      <Modal
+        visible={transferOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTransferOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Wallet Transfer</Text>
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>From Wallet</Text>
+              <View style={styles.kindRow}>
+                {wallets.map((w) => (
+                  <Pressable
+                    key={w.id}
+                    onPress={() => setFromWalletId(w.id)}
+                    style={[
+                      styles.kindChip,
+                      {
+                        backgroundColor: fromWalletId === w.id ? theme.accent : theme.surfaceElevated,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: fromWalletId === w.id ? '#FFFFFF' : theme.textPrimary,
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {w.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>To Wallet</Text>
+              <View style={styles.kindRow}>
+                {wallets.map((w) => (
+                  <Pressable
+                    key={w.id}
+                    onPress={() => setToWalletId(w.id)}
+                    style={[
+                      styles.kindChip,
+                      {
+                        backgroundColor: toWalletId === w.id ? theme.income : theme.surfaceElevated,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: toWalletId === w.id ? '#FFFFFF' : theme.textPrimary,
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {w.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <TextInput
+                value={transferAmount}
+                onChangeText={setTransferAmount}
+                placeholder={"Amount ("+wallets.find(w=>w.id===fromWalletId)?.currencyCode+")"}
+                placeholderTextColor={theme.textMuted}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+              <TextInput
+                value={transferNote}
+                onChangeText={setTransferNote}
+                placeholder="Optional note"
+                placeholderTextColor={theme.textMuted}
+                maxLength={240}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
+                ]}
+              />
+
+              <TextInput value={transferDate} onChangeText={setTransferDate} accessibilityLabel="Transfer date" placeholder="YYYY-MM-DD" style={[styles.input,{color:theme.textPrimary,borderColor:theme.border}]}/>
+              <Text style={{color:theme.textPrimary}}>{wallets.find(w=>w.id===fromWalletId)?.name} → {wallets.find(w=>w.id===toWalletId)?.name} · {formatMinor(parseAmountToMinor(transferAmount)??0,wallets.find(w=>w.id===fromWalletId)?.currencyCode)}</Text>
+              {transferError ? (
+                <Text style={{ color: theme.expense, fontSize: 13 }}>{transferError}</Text>
+              ) : null}
+
+              <View style={styles.modalBtnRow}>
+                <Pressable
+                  onPress={() => setTransferOpen(false)}
+                  style={[styles.modalBtn, { backgroundColor: theme.surfaceElevated }]}
+                >
+                  <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleTransfer()}
+                  disabled={transferring}
+                  style={[
+                    styles.modalBtn,
+                    { backgroundColor: theme.accent, opacity: transferring ? 0.6 : 1 },
+                  ]}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                    {transferring ? 'Saving...' : 'Confirm transfer'}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  container: { padding: 16, gap: 12, paddingBottom: 32 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heading: { fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
+  headerActions: { flexDirection: 'row', gap: 8 },
+  iconBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  iconBtnText: { fontSize: 13, fontWeight: '700' },
+  walletCard: { borderRadius: 16, borderWidth: 1.5, padding: 16, gap: 10 },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  walletName: { fontSize: 17, fontWeight: '700' },
+  walletMeta: { fontSize: 12, marginTop: 2 },
+  activeTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  walletBalance: { fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  walletFooter: { gap: 8 },
+  resetRow: { flexDirection: 'row', gap: 6 },
+  miniDurationBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    padding: 20,
+    maxHeight: '85%',
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800' },
+  fieldLabel: { fontSize: 12, fontWeight: '700' },
+  kindRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  kindChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  input: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 15,
+  },
+  modalBtnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  modalBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+});

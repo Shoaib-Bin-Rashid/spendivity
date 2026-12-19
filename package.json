@@ -1,0 +1,53 @@
+{
+  "name": "spendly",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "private": true,
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "node scripts/lint.mjs",
+    "verify": "npm run lint && npm run typecheck && TZ=Asia/Dhaka vitest run --maxWorkers=2",
+    "build:web": "EXPO_NO_DOTENV=1 EXPO_OFFLINE=1 expo export --platform web --max-workers 2 --output-dir dist/web && node scripts/web-shell.mjs",
+    "build:android": "EXPO_NO_DOTENV=1 EXPO_OFFLINE=1 expo export --platform android --max-workers 2 --output-dir dist/android",
+    "build:ios": "EXPO_NO_DOTENV=1 EXPO_OFFLINE=1 expo export --platform ios --max-workers 2 --output-dir dist/ios",
+    "benchmark": "TZ=Asia/Dhaka SPENDLY_BENCH=1 vitest run src/domain/restart.test.ts --maxWorkers=1 --reporter=verbose --silent=false",
+    "test:db": "bash scripts/database.sh",
+    "test:web": "python3 scripts/smoke.py",
+    "build": "bash scripts/build-all.sh",
+    "apk": "bash scripts/apk.sh",
+    "release:check": "python3 scripts/verify-release.py"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "15.1.1",
+    "@supabase/supabase-js": "2.120.0",
+    "expo": "58.1.2",
+    "expo-constants": "58.0.16",
+    "expo-haptics": "58.0.8",
+    "expo-linking": "58.0.17",
+    "expo-router": "58.0.35",
+    "expo-secure-store": "58.0.4",
+    "expo-sqlite": "58.0.18",
+    "expo-status-bar": "58.0.6",
+    "expo-web-browser": "58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-screens": "4.31.0",
+    "react-native-web": "0.21.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@babel/parser": "7.29.20",
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

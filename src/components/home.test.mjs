@@ -1,0 +1,47 @@
+import {DraftMemory} from './DraftMemory';
+import {expect,it,vi,afterEach} from 'vitest';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {LIGHT_PALETTE,DARK_PALETTE} from '@/theme/tokens';
+import Home from '../../app/(tabs)/index';
+import {HomeSheet} from './HomeSheet';
+import {OnboardingSetup} from './OnboardingSetup';
+const data=vi.hoisted(()=>({dark:false,width:360,height:640,entries:[]}));
+vi.mock('react-native', async()=>{
+ const web=await import('react-native-web');
+ return {...web,Modal:web.View,useColorScheme:()=>data.dark?'dark':'light',useWindowDimensions:()=>data};
+});
+vi.mock('expo-router',()=>({router:{},usePathname:()=>'/',useLocalSearchParams:()=>({})}));
+vi.mock('expo-haptics',()=>({}));
+vi.mock('@expo/vector-icons',()=>({Ionicons:()=>null}));
+vi.mock('react-native-safe-area-context',async()=>({SafeAreaView:(await import('react-native-web')).View,useSafeAreaInsets:()=>({top:0,left:0,right:0,bottom:0})}));
+vi.mock('@/components/Preferences',()=>({usePreferences:()=>({value:{language:'English'}})}));
+vi.mock('@/data/account',()=>({}));
+vi.mock('@/data/sqlite',()=>({}));
+vi.mock('@/store/SpendlyContext',()=>({useSpendly:()=>({wallets:data.wallet?[data.wallet]:[],activeWallet:data.wallet,transactions:data.entries,isCloudConfigured:false})}));
+afterEach(()=>{vi.useRealTimers();data.wallet=null;data.entries=[]});
+it('renders guest welcome without cloud configuration',()=>{
+ expect(renderToStaticMarkup(React.createElement(OnboardingSetup))).toContain('Get Started');
+});
+it.each([[360,640,false],[412,915,true],[1024,768,true],[1440,900,false]])('renders calculator and More at %i x %i, dark %s',(width,height,dark)=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-18T06:00:00Z'));
+ Object.assign(data,{width,height,dark,wallet:{name:'Cash',kind:'cash',id:'w',currencyCode:'BDT',timeZone:'Asia/Dhaka',budgetStartDate:'2026-12-18',budgetEndDate:'2026-12-27'}});
+ const entry={walletId:'w',deletedAt:null,category:'General',occurredAt:'2026-12-18T06:00:00Z',effectiveDate:'2026-12-18'};
+ data.entries=[{...entry,type:'income',amountMinor:325000},{...entry,type:'expense',amountMinor:25000}];
+ const render=()=>renderToStaticMarkup(React.createElement(DraftMemory,null,React.createElement(Home)));
+ const html=render();
+ expect(html).toContain('Tk 3,000');
+ expect(html).toContain('Tk 250');
+ expect(html).toContain('Tk 300');
+ expect(html).toContain('10 days left');
+ expect([...html.matchAll(/data-testid="key-([^"]+)"/g)].map(x=>x[1])).toEqual(['CLEAR','BACKSPACE','Note','/','7','8','9','*','4','5','6','-','1','2','3','+','Income','0','.','Spend']);
+ expect([...html.matchAll(/data-testid="nav-([^"]+)"/g)].map(x=>x[1])).toEqual(['History','Wallets','Insights','More']);
+ data.entries.push({...entry,type:'expense',amountMinor:99000});
+ const posted=render();
+ for(const v of ['2,010','1,240','201'])expect(posted).toContain('Tk '+v);
+ data.entries.pop();
+ expect(render()).toContain('Tk 3,000');
+ const sheet=renderToStaticMarkup(React.createElement(HomeSheet,{initial:'More',amount:0,details:{walletId:'w',note:'',category:''}}));
+ for(const row of ['Transfers','Budgets','Recurring payments','Debt and lending','Goals','Categories','Templates','Export data','Account and sync','Settings'])expect(sheet).toContain(row);
+ expect((dark?DARK_PALETTE:LIGHT_PALETTE).bg).toBe(dark?'#000000':'#FFFFFF');
+});

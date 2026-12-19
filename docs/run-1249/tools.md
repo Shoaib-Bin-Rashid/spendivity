@@ -1,0 +1,10 @@
+# Local money tools
+
+Revision of 2026-12-18 12:54 Dhaka. Implementation in src/components/MoneyTools.tsx and src/domain/planning.ts. Tests in src/domain/planning.test.ts and src/domain/planning.storage.test.ts.
+
+- S11.1 and S09.4 partial. Manual goal progress and reusable calculation templates are scoped by account, active wallet and currency. A template stores its calculation and amount. Loading it requires an explicit Income or Spend. No automatic charge.
+- S11.2 and T15 partial. Weekly and monthly schedules support start, optional end, pause, resume, edit, skip, remove, and manual confirmation. Check the sheet for due dates. Missed payments can be confirmed one at a time. Monthly dates use the original anchor. After the first occurrence or skip, interval and start are fixed. Recreate the schedule to change them. Device timezone applies. There is no notification service or replication of these local plans.
+- S11.3, S11.5, T16 and T17 partial. Borrowed and lent principal, due dates and payment histories are tracking only. Excess payments are rejected. Dedicated ledger principal effects remain outstanding. Neither loans nor goal progress affect the wallet. This limitation appears directly in the UI.
+- Metadata is local, validated with Zod, and guarded by compare-and-set. Payment transactions commit before advancing a rule. A deterministic ID lets the same date be retried if cursor advancement fails. Plan metadata requires separate backup support. No cross-device convergence claim.
+
+Initial regression failed with missing planning module. After implementation, npm test -- src/domain/planning passed 8/8 across two suites at 12:54:03. One experimental Node SQLite warning. In-memory Node SQLite used the app SQL with a test Expo adapter. The interrupted checkpoint test rereads the original rule and retries on the following day. It does not kill a real process. No device tests or UI verification in this worker. npm run typecheck initially reported errors on concurrent home, wallet rail and context edits outside this slice. Rerun at integration.

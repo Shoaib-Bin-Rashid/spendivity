@@ -1,0 +1,2 @@
+Home-reference.png in docs/Spendly-Codex measures 1536 x 1024. RGB samples at (91,118) and (610,117) give wallet surfaces #E1F8E9 and #0D2D1D. Key interiors at (103,523) and (589,523) give #EFEFEF and #2D2D2D. Light operator at (430,545) gives #D0F7E0.
+Use Expo system type, tabular totals and 22 point Ionicons outlines. Keep 48 point minimum keys and an 8 point row gap except on short landscape screens. These are implementation targets. Browser image comparison is pending.
