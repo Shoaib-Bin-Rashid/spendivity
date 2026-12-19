@@ -317,6 +317,7 @@ export function subscribeToRealtimeSync(
     return () => {};
   }
 
+  let wasDisconnected = false;
   const channel = supabase
     .channel(`spendly-sync-${userId}`)
     .on(
@@ -329,7 +330,14 @@ export function subscribeToRealtimeSync(
       { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${userId}` },
       () => onRemoteChange()
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        wasDisconnected = true;
+      } else if (status === 'SUBSCRIBED' && wasDisconnected) {
+        wasDisconnected = false;
+        onRemoteChange();
+      }
+    });
 
   return () => {
     void supabase.removeChannel(channel);

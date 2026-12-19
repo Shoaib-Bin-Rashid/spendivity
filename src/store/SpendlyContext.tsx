@@ -293,13 +293,25 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
+    let realtimeDebounce: ReturnType<typeof setTimeout> | null = null;
     const refresh = () => {
       const now = new Date().toISOString();
       setClock(prev => (dayInZone(prev) === dayInZone(now) ? prev : now));
-      if (owner) void runSyncForUser(owner);
+      if (owner) {
+        retryCount.current = 0;
+        void runSyncForUser(owner);
+      }
+    };
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeDebounce) clearTimeout(realtimeDebounce);
+      // Coalesce burst Realtime echoes into a single catch-up sync (multi-user burst protection)
+      realtimeDebounce = setTimeout(() => {
+        realtimeDebounce = null;
+        if (owner) void runSyncForUser(owner);
+      }, 1500);
     };
     refresh();
-    const unsubscribe = owner ? subscribeToRealtimeSync(owner, refresh) : undefined;
+    const unsubscribe = owner ? subscribeToRealtimeSync(owner, scheduleRealtimeRefresh) : undefined;
     const sub = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     const timer = setInterval(() => {
       const now = new Date().toISOString();
@@ -307,6 +319,7 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
     }, 30000);
     if (Platform.OS === 'web') window.addEventListener('online', refresh);
     return () => {
+      if (realtimeDebounce) clearTimeout(realtimeDebounce);
       if (Platform.OS === 'web') window.removeEventListener('online', refresh);
       clearInterval(timer);
       sub.remove();

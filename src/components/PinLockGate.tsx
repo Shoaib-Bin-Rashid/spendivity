@@ -2,16 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as LocalAuthentication from 'expo-local-authentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePreferences } from '@/components/Preferences';
 import {
   clearPinLockout,
+  clearStoredPin,
   hasStoredPin,
   readPinLockout,
   savePinLockout,
   verifyStoredPin,
 } from '@/data/pinStorage';
+import { getSupabaseClient } from '@/data/supabase';
 import {
   getRemainingLockoutSeconds,
   INITIAL_LOCKOUT_STATE,
@@ -19,6 +21,7 @@ import {
   recordFailedPinAttempt,
   type PinLockoutState,
 } from '@/domain/pinLock';
+import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
 
 const DIGITS = [
@@ -30,9 +33,16 @@ const DIGITS = [
 
 export function PinLockGate({ children }: { children: React.ReactNode }) {
   const theme = useSpendlyTheme();
+  const { user, isCloudConfigured } = useSpendly();
   const {
     value: { biometricUnlock, keyHaptics, haptics },
+    save: savePrefs,
   } = usePreferences();
+  const [showForgot, setShowForgot] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpStatus, setOtpStatus] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [locked, setLocked] = useState(false);
   const [isActive, setIsActive] = useState(() => AppState.currentState === 'active');
@@ -229,6 +239,62 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [checked, locked, isActive, biometricUnlock, bioReady, remainingLockSec, bioTriggerCount, promptBiometric]);
 
+  const handleSendRecoveryCode = async () => {
+    const email = user?.email?.trim();
+    const supabase = getSupabaseClient();
+    if (!email || !supabase || otpBusy) return;
+    setOtpBusy(true);
+    setOtpStatus(null);
+    try {
+      const { error: sendErr } = await supabase.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: false },
+      });
+      if (sendErr) throw sendErr;
+      setOtpSent(true);
+      setOtpStatus(`6-digit code sent to ${email}. Check your inbox.`);
+    } catch {
+      setOtpStatus('Could not send code. Check internet connection and retry.');
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyRecoveryCode = async () => {
+    const email = user?.email?.trim();
+    const token = otpCode.trim();
+    const supabase = getSupabaseClient();
+    if (!email || !supabase || otpBusy) return;
+    if (token.length < 6) {
+      setOtpStatus('Enter the 6-digit code from your email.');
+      return;
+    }
+    setOtpBusy(true);
+    setOtpStatus(null);
+    try {
+      const { error: verifyErr } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: 'email',
+      });
+      if (verifyErr) throw verifyErr;
+      await clearStoredPin();
+      await clearPinLockout();
+      savePrefs({ biometricUnlock: false });
+      setLockout(INITIAL_LOCKOUT_STATE);
+      setPin('');
+      setError(null);
+      setShowForgot(false);
+      setOtpCode('');
+      setOtpSent(false);
+      setLocked(false);
+    } catch {
+      setOtpStatus('Invalid or expired code. Request a new code and retry.');
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
   const handleDigit = async (key: string) => {
     if (key === 'BIO') {
       await promptBiometric(true);
@@ -340,62 +406,177 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
               </Text>
             </View>
 
-            <View style={styles.dotsRow}>
-              {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
-                const filled = idx < pin.length;
-                return (
-                  <View
-                    key={idx}
-                    style={[
-                      styles.dot,
-                      {
-                        backgroundColor: filled ? theme.accent : 'transparent',
-                        borderColor: error ? theme.expense : theme.border,
-                      },
-                    ]}
-                  />
-                );
-              })}
-            </View>
-
-            <View style={styles.pad}>
-              {DIGITS.map((row, rIdx) => (
-                <View key={rIdx} style={styles.padRow}>
-                  {row.map((key, cIdx) => {
-                    if (key === 'BIO' && !showBioKey) {
-                      return <View key={`empty-${cIdx}`} style={styles.padSpacer} />;
-                    }
-                    return (
-                      <Pressable
-                        key={key}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          key === 'DEL' ? 'Delete' : key === 'BIO' ? 'Unlock with fingerprint' : key
-                        }
-                        onPress={() => void handleDigit(key)}
-                        disabled={remainingLockSec > 0}
-                        style={({ pressed }) => [
-                          styles.padKey,
-                          {
-                            backgroundColor: theme.surface,
+            {showForgot ? (
+              <View
+                style={{
+                  width: '100%',
+                  maxWidth: 320,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  borderWidth: 1,
+                  borderRadius: 20,
+                  padding: 18,
+                  gap: 12,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 16, fontWeight: '700' }}>
+                  Reset Forgotten PIN
+                </Text>
+                {user?.email && isCloudConfigured ? (
+                  <>
+                    <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+                      Verify your cloud account ({user.email}) with a one-time email code to remove the forgotten local PIN.
+                    </Text>
+                    <Pressable
+                      disabled={otpBusy}
+                      onPress={() => void handleSendRecoveryCode()}
+                      style={{
+                        backgroundColor: theme.surfaceElevated,
+                        borderColor: theme.border,
+                        borderWidth: 1,
+                        borderRadius: 12,
+                        paddingVertical: 12,
+                        alignItems: 'center',
+                        opacity: otpBusy ? 0.6 : 1,
+                      }}
+                    >
+                      <Text style={{ color: theme.accent, fontWeight: '700', fontSize: 13.5 }}>
+                        {otpSent ? 'Resend verification code' : 'Send code to email'}
+                      </Text>
+                    </Pressable>
+                    {otpSent ? (
+                      <>
+                        <TextInput
+                          value={otpCode}
+                          onChangeText={setOtpCode}
+                          keyboardType="number-pad"
+                          maxLength={8}
+                          placeholder="Enter email code"
+                          placeholderTextColor={theme.textMuted}
+                          style={{
+                            backgroundColor: theme.surfaceElevated,
+                            color: theme.textPrimary,
                             borderColor: theme.border,
-                            opacity: remainingLockSec > 0 ? 0.4 : pressed ? 0.7 : 1,
+                            borderWidth: 1,
+                            borderRadius: 12,
+                            paddingHorizontal: 12,
+                            paddingVertical: 11,
+                            fontSize: 16,
+                            fontWeight: '700',
+                            textAlign: 'center',
+                          }}
+                        />
+                        <Pressable
+                          disabled={otpBusy}
+                          onPress={() => void handleVerifyRecoveryCode()}
+                          style={{
+                            backgroundColor: theme.accent,
+                            borderRadius: 12,
+                            paddingVertical: 12,
+                            alignItems: 'center',
+                            opacity: otpBusy ? 0.6 : 1,
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
+                            {otpBusy ? 'Verifying…' : 'Verify & Reset PIN'}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+                    Email PIN recovery is available when signed into a cloud account. For offline guest mode, your PIN is stored locally on this device only.
+                  </Text>
+                )}
+                {otpStatus ? (
+                  <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>{otpStatus}</Text>
+                ) : null}
+                <Pressable
+                  onPress={() => {
+                    setShowForgot(false);
+                    setOtpStatus(null);
+                  }}
+                  style={{ alignItems: 'center', paddingVertical: 8 }}
+                >
+                  <Text style={{ color: theme.textMuted, fontWeight: '700', fontSize: 13 }}>
+                    Back to PIN
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <View style={styles.dotsRow}>
+                  {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
+                    const filled = idx < pin.length;
+                    return (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.dot,
+                          {
+                            backgroundColor: filled ? theme.accent : 'transparent',
+                            borderColor: error ? theme.expense : theme.border,
                           },
                         ]}
-                      >
-                        {key === 'DEL' ? (
-                          <Ionicons name="backspace-outline" size={22} color={theme.textPrimary} />
-                        ) : key === 'BIO' ? (
-                          <Ionicons name="finger-print-outline" size={26} color={theme.accent} />
-                        ) : (
-                          <Text style={[styles.padText, { color: theme.textPrimary }]}>{key}</Text>
-                        )}
-                      </Pressable>
+                      />
                     );
                   })}
                 </View>
-              ))}
-            </View>
+
+                <View style={styles.pad}>
+                  {DIGITS.map((row, rIdx) => (
+                    <View key={rIdx} style={styles.padRow}>
+                      {row.map((key, cIdx) => {
+                        if (key === 'BIO' && !showBioKey) {
+                          return <View key={`empty-${cIdx}`} style={styles.padSpacer} />;
+                        }
+                        return (
+                          <Pressable
+                            key={key}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              key === 'DEL' ? 'Delete' : key === 'BIO' ? 'Unlock with fingerprint' : key
+                            }
+                            onPress={() => void handleDigit(key)}
+                            disabled={remainingLockSec > 0}
+                            style={({ pressed }) => [
+                              styles.padKey,
+                              {
+                                backgroundColor: theme.surface,
+                                borderColor: theme.border,
+                                opacity: remainingLockSec > 0 ? 0.4 : pressed ? 0.7 : 1,
+                              },
+                            ]}
+                          >
+                            {key === 'DEL' ? (
+                              <Ionicons name="backspace-outline" size={22} color={theme.textPrimary} />
+                            ) : key === 'BIO' ? (
+                              <Ionicons name="finger-print-outline" size={26} color={theme.accent} />
+                            ) : (
+                              <Text style={[styles.padText, { color: theme.textPrimary }]}>{key}</Text>
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setShowForgot(true);
+                    setOtpStatus(null);
+                  }}
+                  style={{ paddingVertical: 8, paddingHorizontal: 16 }}
+                >
+                  <Text style={{ color: theme.accent, fontSize: 13.5, fontWeight: '700' }}>
+                    Forgot PIN?
+                  </Text>
+                </Pressable>
+              </>
+            )}
           </View>
         </SafeAreaView>
       ) : null}
