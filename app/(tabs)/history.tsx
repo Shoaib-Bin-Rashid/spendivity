@@ -21,8 +21,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCatalog } from '@/components/CategoryEditor';
 import { usePreferences } from '@/components/Preferences';
-import { formatCategoryValue, getSubcategories, splitCategory } from '@/domain/categories';
-import { formatMinor, isoTimestampToLocalDate, isValidCalendarIsoDate } from '@/domain/money';
+import {
+  formatCategoryValue,
+  getCategoryStyle,
+  getSubcategories,
+  splitCategory,
+} from '@/domain/categories';
+import {
+  addDaysToIsoDate,
+  formatMinor,
+  isoTimestampToLocalDate,
+  isValidCalendarIsoDate,
+} from '@/domain/money';
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
@@ -386,30 +396,59 @@ export default function HistoryScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 6, paddingTop: 6 }}
+            contentContainerStyle={{ gap: 6, paddingTop: 8 }}
           >
             {(isIncome
               ? (['Salary', 'Freelancing', 'Business', 'Family Support', 'Other Income'] as const)
               : (['Food', 'Transport', 'Shopping', 'Bills', 'Personal', 'Other'] as const)
-            ).map((cat) => (
-              <Pressable
-                key={cat}
-                accessibilityRole="button"
-                onPress={() => void quickAssignCategory(item, cat)}
-                style={{
-                  paddingHorizontal: 11,
-                  paddingVertical: 6,
-                  borderRadius: 999,
-                  backgroundColor: theme.surfaceElevated,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                }}
-              >
-                <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '600' }}>
-                  {cat}
-                </Text>
-              </Pressable>
-            ))}
+            ).map((cat) => {
+              const st = getCategoryStyle(cat, isIncome ? 'income' : 'expense', catalog);
+              return (
+                <Pressable
+                  key={cat}
+                  accessibilityRole="button"
+                  onPress={() => void quickAssignCategory(item, cat)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: theme.surfaceElevated,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                  }}
+                >
+                  <Ionicons
+                    name={st.icon as keyof typeof Ionicons.glyphMap}
+                    size={12.5}
+                    color={st.color}
+                  />
+                  <Text style={{ color: theme.textPrimary, fontSize: 12, fontWeight: '600' }}>
+                    {cat}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openEditModal(item)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: theme.surface,
+                borderWidth: 1,
+                borderColor: theme.accent,
+              }}
+            >
+              <Ionicons name="options-outline" size={12.5} color={theme.accent} />
+              <Text style={{ color: actionText, fontSize: 12, fontWeight: '700' }}>More…</Text>
+            </Pressable>
           </ScrollView>
         ) : null}
       </View>
@@ -726,108 +765,211 @@ export default function HistoryScreen() {
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Transaction Details
-              </Text>
-
-              {editingTx?.type !== 'transfer' && (
-                <ScrollView horizontal contentContainerStyle={{ gap: 12 }}>
-                  {wallets
-                    .filter(
-                      (w) =>
-                        w.currencyCode === walletMap.get(editingTx?.walletId ?? '')?.currencyCode,
-                    )
-                    .map((w) => (
-                      <Pressable
-                        key={w.id}
-                        style={styles.iconActionBtn}
-                        onPress={() => setEditWallet(w.id)}
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ gap: 12, paddingBottom: 8 }}
+            >
+              {/* Header with Type badge & Close */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+                    Transaction Details
+                  </Text>
+                  {editingTx ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 3,
+                        borderRadius: 999,
+                        backgroundColor:
+                          editingTx.type === 'transfer'
+                            ? theme.surfaceElevated
+                            : editingTx.type === 'income'
+                              ? '#10B98122'
+                              : '#EF444422',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color:
+                            editingTx.type === 'transfer'
+                              ? actionText
+                              : editingTx.type === 'income'
+                                ? theme.income
+                                : theme.expense,
+                        }}
                       >
-                        <Text
-                          style={{ color: w.id === editWallet ? actionText : theme.textSecondary }}
-                        >
-                          {w.id === editWallet ? '✓ ' : ''}
-                          {w.name}
-                        </Text>
-                      </Pressable>
-                    ))}
-                </ScrollView>
-              )}
-              {editingTx?.expression && (
-                <Text style={{ color: theme.textSecondary }}>
-                  Original calculation · {editingTx.expression}
-                </Text>
-              )}
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Amount or calculation
-              </Text>
-              <TextInput
-                value={editAmount}
-                onChangeText={setEditAmount}
-                maxLength={120}
-                autoCapitalize="none"
-                placeholder="Amount"
-                placeholderTextColor={theme.textMuted}
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.surfaceElevated,
-                    color: theme.textPrimary,
-                    borderColor: theme.border,
-                    fontSize: 18,
-                    fontWeight: '700',
-                  },
-                ]}
-              />
-
-              {editingTx?.type !== 'transfer' ? (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Category</Text>
-                    <Pressable onPress={() => setEditCategory('')}>
-                      <Text style={{ color: actionText, fontSize: 12, fontWeight: '600' }}>
-                        Clear (Uncategorized)
+                        {editingTx.type === 'transfer'
+                          ? 'Transfer'
+                          : editingTx.type === 'income'
+                            ? 'Income'
+                            : 'Expense'}
                       </Text>
-                    </Pressable>
-                  </View>
-                  <TextInput
-                    value={editCategory}
-                    onChangeText={setEditCategory}
-                    placeholder="Uncategorized"
-                    placeholderTextColor={theme.textMuted}
-                    maxLength={40}
-                    style={[
-                      styles.modalInput,
-                      {
-                        backgroundColor: theme.surfaceElevated,
-                        color: theme.textPrimary,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  />
+                    </View>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityLabel="Close"
+                  onPress={() => setEditingTx(null)}
+                  hitSlop={8}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="close" size={22} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+
+              {/* Wallet selector */}
+              {editingTx?.type === 'transfer' ? (
+                <View
+                  style={{
+                    backgroundColor: theme.surfaceElevated,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Text style={{ color: theme.textSecondary, fontSize: 12.5, fontWeight: '600' }}>
+                    Transfer route
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                    {walletMap.get(editingTx.walletId)?.name ?? 'Wallet'} →{' '}
+                    {editingTx.transferWalletId
+                      ? (walletMap.get(editingTx.transferWalletId)?.name ?? 'Wallet')
+                      : 'Wallet'}
+                  </Text>
+                </View>
+              ) : (
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Wallet</Text>
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6 }}
+                    contentContainerStyle={{ gap: 8 }}
                   >
+                    {wallets
+                      .filter(
+                        (w) =>
+                          w.currencyCode === walletMap.get(editingTx?.walletId ?? '')?.currencyCode,
+                      )
+                      .map((w) => {
+                        const active = w.id === editWallet;
+                        return (
+                          <Pressable
+                            key={w.id}
+                            onPress={() => setEditWallet(w.id)}
+                            style={{
+                              paddingHorizontal: 13,
+                              paddingVertical: 8,
+                              borderRadius: 12,
+                              backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                              borderWidth: 1,
+                              borderColor: active ? theme.accent : theme.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: active ? '#FFFFFF' : theme.textPrimary,
+                                fontSize: 13,
+                                fontWeight: '700',
+                              }}
+                            >
+                              {active ? '✓ ' : ''}
+                              {w.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Amount */}
+              <View style={{ gap: 4 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                    Amount ({walletMap.get(editWallet || editingTx?.walletId || '')?.currencyCode ?? 'BDT'})
+                  </Text>
+                  {editingTx?.expression && editingTx.expression !== editAmount ? (
+                    <Text style={{ color: theme.textMuted, fontSize: 11.5 }}>
+                      Calc: {editingTx.expression}
+                    </Text>
+                  ) : null}
+                </View>
+                <TextInput
+                  value={editAmount}
+                  onChangeText={setEditAmount}
+                  maxLength={120}
+                  autoCapitalize="none"
+                  placeholder="Amount or math (e.g. 60+20)"
+                  placeholderTextColor={theme.textMuted}
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      color: theme.textPrimary,
+                      borderColor: theme.border,
+                      fontSize: 20,
+                      fontWeight: '700',
+                    },
+                  ]}
+                />
+              </View>
+
+              {/* Category & Subcategory visual selector */}
+              {editingTx?.type !== 'transfer' ? (
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                      Category ·{' '}
+                      <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                        {editCategory.trim() || 'Uncategorized'}
+                      </Text>
+                    </Text>
+                    {editCategory.trim() && editCategory.trim() !== 'Uncategorized' ? (
+                      <Pressable onPress={() => setEditCategory('')}>
+                        <Text style={{ color: actionText, fontSize: 12, fontWeight: '700' }}>
+                          Clear
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                     {suggestedCategories.map((cat) => {
                       const active = parsedEditCat.main === cat;
+                      const st = getCategoryStyle(
+                        cat,
+                        editingTx?.type === 'income' ? 'income' : 'expense',
+                        catalog
+                      );
                       return (
                         <Pressable
                           key={cat}
                           onPress={() => setEditCategory(active ? '' : cat)}
-                          style={[
-                            styles.catChip,
-                            {
-                              backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                              borderColor: active ? theme.accent : theme.border,
-                            },
-                          ]}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 999,
+                            backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: active ? theme.accent : theme.border,
+                          }}
                         >
+                          <Ionicons
+                            name={st.icon as keyof typeof Ionicons.glyphMap}
+                            size={13}
+                            color={active ? '#FFFFFF' : st.color}
+                          />
                           <Text
                             style={{
-                              color: active ? '#FFFFFF' : theme.textSecondary,
+                              color: active ? '#FFFFFF' : theme.textPrimary,
                               fontSize: 12,
                               fontWeight: '600',
                             }}
@@ -837,88 +979,115 @@ export default function HistoryScreen() {
                         </Pressable>
                       );
                     })}
-                  </ScrollView>
+                  </View>
                   {editSubcategories.length > 0 && (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: 6 }}
-                    >
-                      {editSubcategories.map((sub) => {
-                        const active = parsedEditCat.sub === sub;
-                        return (
-                          <Pressable
-                            key={sub}
-                            onPress={() =>
-                              setEditCategory(
-                                active
-                                  ? parsedEditCat.main
-                                  : formatCategoryValue(parsedEditCat.main, sub)
-                              )
-                            }
-                            style={[
-                              styles.catChip,
-                              {
-                                backgroundColor: active ? theme.accent : theme.surface,
-                                borderColor: active ? theme.accent : theme.border,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={{
-                                color: active ? '#FFFFFF' : theme.textSecondary,
-                                fontSize: 11.5,
-                                fontWeight: '600',
-                              }}
+                    <View style={{ gap: 5 }}>
+                      <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '700' }}>
+                        SUBCATEGORY (OPTIONAL)
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6 }}
+                      >
+                        {editSubcategories.map((sub) => {
+                          const active = parsedEditCat.sub === sub;
+                          return (
+                            <Pressable
+                              key={sub}
+                              onPress={() =>
+                                setEditCategory(
+                                  active
+                                    ? parsedEditCat.main
+                                    : formatCategoryValue(parsedEditCat.main, sub)
+                                )
+                              }
+                              style={[
+                                styles.catChip,
+                                {
+                                  backgroundColor: active ? theme.accent : theme.surface,
+                                  borderColor: active ? theme.accent : theme.border,
+                                },
+                              ]}
                             >
-                              {sub}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
+                              <Text
+                                style={{
+                                  color: active ? '#FFFFFF' : theme.textSecondary,
+                                  fontSize: 11.5,
+                                  fontWeight: '600',
+                                }}
+                              >
+                                {sub}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
                   )}
-                </>
+                </View>
               ) : null}
 
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Note</Text>
-              <TextInput
-                value={editNote}
-                onChangeText={setEditNote}
-                placeholder="Optional note"
-                placeholderTextColor={theme.textMuted}
-                maxLength={240}
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.surfaceElevated,
-                    color: theme.textPrimary,
-                    borderColor: theme.border,
-                  },
-                ]}
-              />
+              {/* Note */}
+              <View style={{ gap: 4 }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Note</Text>
+                <TextInput
+                  value={editNote}
+                  onChangeText={setEditNote}
+                  placeholder="Add a note (e.g. Lunch with friends)"
+                  placeholderTextColor={theme.textMuted}
+                  maxLength={240}
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      color: theme.textPrimary,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                />
+              </View>
 
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Date (YYYY-MM-DD)
-              </Text>
-              <TextInput
-                value={editDate}
-                onChangeText={setEditDate}
-                placeholder="2026-05-01"
-                placeholderTextColor={theme.textMuted}
-                maxLength={10}
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.surfaceElevated,
-                    color: theme.textPrimary,
-                    borderColor: theme.border,
-                  },
-                ]}
-              />
+              {/* Date with Today / Yesterday quick buttons */}
+              <View style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                    Date (YYYY-MM-DD)
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable onPress={() => setEditDate(todayIso)}>
+                      <Text style={{ color: actionText, fontSize: 12, fontWeight: '700' }}>
+                        Today
+                      </Text>
+                    </Pressable>
+                    <Pressable onPress={() => setEditDate(addDaysToIsoDate(todayIso, -1))}>
+                      <Text style={{ color: actionText, fontSize: 12, fontWeight: '700' }}>
+                        Yesterday
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+                <TextInput
+                  value={editDate}
+                  onChangeText={setEditDate}
+                  placeholder="2026-12-20"
+                  placeholderTextColor={theme.textMuted}
+                  maxLength={10}
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      color: theme.textPrimary,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                />
+              </View>
 
               {editError ? (
-                <Text style={{ color: theme.expense, fontSize: 13 }}>{editError}</Text>
+                <Text style={{ color: theme.expense, fontSize: 13, fontWeight: '600' }}>
+                  {editError}
+                </Text>
               ) : null}
 
               <View style={styles.modalBtnRow}>
