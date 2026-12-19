@@ -34,11 +34,13 @@ export const WalletRail = React.memo(function WalletRail({
   const multiple = wallets.length > 1;
   const size = multiple ? Math.round(width * 0.86) : width;
   const stride = size + 10;
-  const accent = theme.isDark ? '#A4F2BF' : '#0E2419';
-  const mutedInk = theme.isDark ? 'rgba(164, 242, 191, 0.70)' : 'rgba(14, 36, 25, 0.58)';
-  const dividerColor = theme.isDark ? 'rgba(164, 242, 191, 0.14)' : 'rgba(14, 36, 25, 0.10)';
-  const pillBg = theme.isDark ? 'rgba(164, 242, 191, 0.12)' : 'rgba(8, 117, 75, 0.10)';
-  const pillText = theme.isDark ? '#A4F2BF' : '#08754B';
+  const accent = theme.isDark ? '#F5F7FA' : '#0E2419';
+  const iconAccent = theme.isDark ? '#30D158' : '#0E2419';
+  const avgAccent = theme.isDark ? '#6EE7B7' : '#0E2419';
+  const mutedInk = theme.isDark ? 'rgba(235, 235, 245, 0.50)' : 'rgba(14, 36, 25, 0.58)';
+  const dividerColor = theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(14, 36, 25, 0.10)';
+  const pillBg = theme.isDark ? 'rgba(48, 209, 88, 0.14)' : 'rgba(8, 117, 75, 0.10)';
+  const pillText = theme.isDark ? '#6EE7B7' : '#08754B';
 
   // Memoize per-wallet metrics so renders never allocate Date/Intl per frame
   const walletMetrics = useMemo(() => {
@@ -118,7 +120,7 @@ export const WalletRail = React.memo(function WalletRail({
                   backgroundColor: current ? theme.walletBg : theme.keyBg,
                   borderColor: current
                     ? theme.isDark
-                      ? 'rgba(164, 242, 191, 0.14)'
+                      ? 'rgba(255, 255, 255, 0.09)'
                       : 'rgba(8, 117, 75, 0.12)'
                     : 'transparent',
                 },
@@ -129,7 +131,7 @@ export const WalletRail = React.memo(function WalletRail({
                 <Ionicons
                   name={w.kind === 'bank' ? 'business-outline' : 'wallet-outline'}
                   size={19}
-                  color={ink}
+                  color={current ? iconAccent : ink}
                 />
                 <Text numberOfLines={1} style={[styles.walletName, { color: ink }]}>
                   {w.name}
@@ -198,7 +200,7 @@ export const WalletRail = React.memo(function WalletRail({
                     numberOfLines={1}
                     style={[
                       styles.statValue,
-                      { color: m.balanceMinor < 0 ? theme.expense : ink },
+                      { color: m.balanceMinor < 0 ? theme.expense : current ? avgAccent : ink },
                     ]}
                   >
                     {m.balanceMinor < 0
