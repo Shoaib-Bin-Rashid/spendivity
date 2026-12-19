@@ -294,13 +294,17 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const refresh = () => {
-      setClock(new Date().toISOString());
+      const now = new Date().toISOString();
+      setClock(prev => (dayInZone(prev) === dayInZone(now) ? prev : now));
       if (owner) void runSyncForUser(owner);
     };
     refresh();
     const unsubscribe = owner ? subscribeToRealtimeSync(owner, refresh) : undefined;
     const sub = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
-    const timer = setInterval(() => setClock(new Date().toISOString()), 15000);
+    const timer = setInterval(() => {
+      const now = new Date().toISOString();
+      setClock(prev => (dayInZone(prev) === dayInZone(now) ? prev : now));
+    }, 30000);
     if (Platform.OS === 'web') window.addEventListener('online', refresh);
     return () => {
       if (Platform.OS === 'web') window.removeEventListener('online', refresh);
@@ -659,6 +663,8 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
       wallets,
       transactions,
       activeWallet,
+      available,
+      setActiveWalletId,
       user,
       syncState,
       lastSyncedAt,

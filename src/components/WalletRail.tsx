@@ -1,78 +1,326 @@
-import {usePreferences} from '@/components/Preferences';
-import {dayInZone} from '@/domain/calendar';
-import React,{useEffect,useRef} from 'react';
-import {Pressable,ScrollView,Text,View} from 'react-native';
-import {Ionicons} from '@expo/vector-icons';
-import {useSpendly} from '@/store/SpendlyContext';
-import {computeWalletMetrics} from '@/domain/ledger';
-import {formatMinor} from '@/domain/money';
-import {useSpendlyTheme} from '@/theme/tokens';
+import { usePreferences } from '@/components/Preferences';
+import { dayInZone } from '@/domain/calendar';
+import { computeWalletMetrics } from '@/domain/ledger';
+import { formatMinor } from '@/domain/money';
+import { useSpendly } from '@/store/SpendlyContext';
+import { useSpendlyTheme } from '@/theme/tokens';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-export const WalletRail=React.memo(function WalletRail({width,open,lock,disabled}:{width:number;open:()=>void;lock:(busy:boolean)=>void;disabled:boolean}){
-  const {wallets,activeWallet,transactions,todayIso,setActiveWalletId}=useSpendly();
-  const theme=useSpendlyTheme();
-  const {value:{mask,language}}=usePreferences();
-  const bn=language==="Banglish";
-  const rail=useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const selected=Math.max(0,wallets.findIndex(w=>w.id===activeWallet?.id));
-  const multiple=wallets.length>1;
-  const size=multiple? Math.round(width*.84):width;
-  const stride=size+10;
-  const accent=theme.isDark?'#A4F2BF':'#101D16';
-  const settle=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  useEffect(()=>{
+export const WalletRail = React.memo(function WalletRail({
+  width,
+  open,
+  lock,
+  disabled,
+}: {
+  width: number;
+  open: () => void;
+  lock: (busy: boolean) => void;
+  disabled: boolean;
+}) {
+  const { wallets, activeWallet, transactions, todayIso, setActiveWalletId } = useSpendly();
+  const theme = useSpendlyTheme();
+  const {
+    value: { mask, language },
+    save: savePref,
+  } = usePreferences();
+  const bn = language === 'Banglish';
+  const rail = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const selected = Math.max(
+    0,
+    wallets.findIndex((w) => w.id === activeWallet?.id)
+  );
+  const multiple = wallets.length > 1;
+  const size = multiple ? Math.round(width * 0.86) : width;
+  const stride = size + 10;
+  const accent = theme.isDark ? '#A4F2BF' : '#0E2419';
+  const mutedInk = theme.isDark ? 'rgba(164, 242, 191, 0.70)' : 'rgba(14, 36, 25, 0.58)';
+  const dividerColor = theme.isDark ? 'rgba(164, 242, 191, 0.14)' : 'rgba(14, 36, 25, 0.10)';
+  const pillBg = theme.isDark ? 'rgba(164, 242, 191, 0.12)' : 'rgba(8, 117, 75, 0.10)';
+  const pillText = theme.isDark ? '#A4F2BF' : '#08754B';
+
+  // Memoize per-wallet metrics so renders never allocate Date/Intl per frame
+  const walletMetrics = useMemo(() => {
+    const validToday =
+      typeof todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
+        ? todayIso
+        : dayInZone(new Date().toISOString());
+    const nowRef = `${validToday}T12:00:00.000Z`;
+    return wallets.map((w) =>
+      computeWalletMetrics(
+        w,
+        transactions,
+        w.timeZone ? dayInZone(nowRef, w.timeZone) : validToday
+      )
+    );
+  }, [wallets, transactions, todayIso]);
+
+  useEffect(() => {
     lock(false);
-    rail.current?.scrollTo({x:selected*stride,animated:false});
-    return ()=>clearTimeout(settle.current);
-  },[selected,stride,lock,multiple]);
-  function finish(offset:number){
-    clearTimeout(settle.current);
-    const index=Math.min(wallets.length-1,Math.max(0,Math.round(offset/stride)));
-    const wallet=wallets[index];
-    if(wallet && !disabled && index!==selected) setActiveWalletId(wallet.id);
-    rail.current?.scrollTo({x:index*stride,animated:false});
+    rail.current?.scrollTo({ x: selected * stride, animated: false });
+  }, [selected, stride, lock, multiple]);
+
+  function commitIndex(offset: number) {
+    const index = Math.min(wallets.length - 1, Math.max(0, Math.round(offset / stride)));
+    const wallet = wallets[index];
+    if (wallet && !disabled && index !== selected) {
+      setActiveWalletId(wallet.id);
+    }
     lock(false);
   }
-  return <View>
-    <ScrollView ref={rail} horizontal scrollEnabled={multiple&&!disabled} snapToInterval={stride}
-      showsHorizontalScrollIndicator={false} decelerationRate="fast" style={{width,flexGrow:0}}
-      contentContainerStyle={{gap:10,paddingRight:width-size}}
-      onScrollBeginDrag={()=>lock(true)} onScroll={event=>{
-        if(!multiple||disabled) return;
-        const offset=event.nativeEvent.contentOffset.x;
-        clearTimeout(settle.current);
-        if(Math.abs(offset-selected*stride)>1) lock(true);
-        settle.current=setTimeout(()=>finish(offset),160);
-      }} scrollEventThrottle={16} onMomentumScrollEnd={event=>finish(event.nativeEvent.contentOffset.x)}
-      onScrollEndDrag={event=>{
-        const x=event.nativeEvent.contentOffset.x;
-        clearTimeout(settle.current);
-        settle.current=setTimeout(()=>finish(x),180);
-      }}>
-      {wallets.map((w,i)=>{
-        const m=computeWalletMetrics(w,transactions,dayInZone(new Date().toISOString(),w.timeZone));
-        const fmt=(n:number)=>mask?"••••":formatMinor(n,w.currencyCode,{hideZeroDecimals:true});
-        const current=i===selected;
-        const ink=current?accent:theme.textPrimary;
-        return <Pressable key={w.id} testID={'wallet-'+i} accessibilityRole="button" accessibilityState={{selected:current}}
-          accessibilityHint={current?'Open wallet details':'Select wallet'} disabled={disabled}
-          onPress={()=>current?open():setActiveWalletId(w.id)}
-          style={({pressed})=>({width:size,opacity:pressed?0.86:1,paddingHorizontal:16,paddingVertical:12,borderRadius:22,gap:5,backgroundColor:current?theme.walletBg:theme.keyBg})}>
-          <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-            <Ionicons name={w.kind==='bank'?'business-outline':'wallet-outline'} size={22} color={ink}/>
-            <Text numberOfLines={1} style={{flex:1,fontWeight:'600',fontSize:17,color:ink}}>{w.name}</Text>
-            <Text style={{color:ink,fontSize:13}}>{m.isPeriodEnded?'Period ended · Renew':m.remainingDays+(m.remainingDays===1?' day left':' days left')}</Text>
-          </View>
-          <Text testID={'balance-'+i} numberOfLines={1} adjustsFontSizeToFit style={{letterSpacing:-0.6,fontSize:32,fontWeight:'600',fontVariant:['tabular-nums'],color:ink}}>{fmt(m.balanceMinor)}</Text>
-          <View style={{flexDirection:'row',justifyContent:'space-between',flexWrap:'wrap',gap:4}}>
-            <Text style={{color:ink,fontSize:13}}>{bn?'Ajker khoroch':'Spent today'} <Text style={{fontWeight:'600'}}>{fmt(m.todayExpenseMinor)}</Text></Text>
-            <Text style={{color:ink,fontSize:13}}>{m.balanceMinor<0?'Shortfall '+fmt(-m.balanceMinor):m.isPeriodEnded?'Renew budget':<>{bn?'Protidin':'Avg/day'} <Text style={{fontWeight:'600'}}>{fmt(m.avgDailyBudgetLeftMinor)}</Text></>}</Text>
-          </View>
-        </Pressable>;
-      })}
-    </ScrollView>
-    {multiple&&<View accessible accessibilityLabel={activeWallet?.name+', wallet '+(selected+1)+' of '+wallets.length} style={{flexDirection:'row',justifyContent:'center',gap:6,paddingTop:9}}>
-      {wallets.map((w,i)=><View key={w.id} style={{width:8,height:8,borderRadius:4,backgroundColor:i===selected?(theme.isDark?'#A4F2BF':'#148458'):theme.border}}/>)}
-    </View>}
-  </View>;
+
+  return (
+    <View>
+      <ScrollView
+        ref={rail}
+        horizontal
+        scrollEnabled={multiple && !disabled}
+        snapToInterval={stride}
+        showsHorizontalScrollIndicator={false}
+        decelerationRate="fast"
+        style={{ width, flexGrow: 0 }}
+        contentContainerStyle={{ gap: 10, paddingRight: width - size }}
+        onScrollBeginDrag={() => {
+          if (multiple && !disabled) lock(true);
+        }}
+        onMomentumScrollEnd={(event) => commitIndex(event.nativeEvent.contentOffset.x)}
+        onScrollEndDrag={(event) => {
+          const vx = Math.abs(event.nativeEvent.velocity?.x ?? 0);
+          if (vx < 0.05) {
+            commitIndex(event.nativeEvent.contentOffset.x);
+          }
+        }}
+      >
+        {wallets.map((w, i) => {
+          const m = walletMetrics[i];
+          if (!m) return null;
+          const fmt = (n: number) =>
+            mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
+          const current = i === selected;
+          const ink = current ? accent : theme.textPrimary;
+          const subInk = current ? mutedInk : theme.textMuted;
+
+          return (
+            <Pressable
+              key={w.id}
+              testID={'wallet-' + i}
+              accessibilityRole="button"
+              accessibilityState={{ selected: current }}
+              accessibilityHint={current ? 'Open wallet details' : 'Select wallet'}
+              disabled={disabled}
+              onPress={() => (current ? open() : setActiveWalletId(w.id))}
+              style={({ pressed }) => [
+                styles.card,
+                {
+                  width: size,
+                  opacity: pressed ? 0.92 : 1,
+                  backgroundColor: current ? theme.walletBg : theme.keyBg,
+                  borderColor: current
+                    ? theme.isDark
+                      ? 'rgba(164, 242, 191, 0.14)'
+                      : 'rgba(8, 117, 75, 0.12)'
+                    : 'transparent',
+                },
+              ]}
+            >
+              {/* Top Row: Wallet Identity + 1-Tap Privacy Toggle + Days Pill */}
+              <View style={styles.topRow}>
+                <Ionicons
+                  name={w.kind === 'bank' ? 'business-outline' : 'wallet-outline'}
+                  size={19}
+                  color={ink}
+                />
+                <Text numberOfLines={1} style={[styles.walletName, { color: ink }]}>
+                  {w.name}
+                </Text>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={mask ? 'Show amounts' : 'Hide amounts'}
+                  hitSlop={10}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    savePref({ mask: !mask });
+                  }}
+                  style={styles.eyeBtn}
+                >
+                  <Ionicons
+                    name={mask ? 'eye-off-outline' : 'eye-outline'}
+                    size={16}
+                    color={subInk}
+                  />
+                </Pressable>
+
+                <View style={[styles.daysPill, { backgroundColor: pillBg }]}>
+                  <Text style={[styles.daysPillText, { color: pillText }]}>
+                    {m.isPeriodEnded
+                      ? 'Ended · Renew'
+                      : `${m.remainingDays}${m.remainingDays === 1 ? ' day left' : ' days left'}`}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Center: Balance Figure */}
+              <Text
+                testID={'balance-' + i}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[styles.balance, { color: ink }]}
+              >
+                {fmt(m.balanceMinor)}
+              </Text>
+
+              {/* Bottom: Clean 2-Column Spent Today / Avg per Day Strip */}
+              <View style={[styles.statsRow, { borderTopColor: dividerColor }]}>
+                <View style={styles.statCol}>
+                  <Text style={[styles.statLabel, { color: subInk }]}>
+                    {bn ? 'AJKER KHOROCH' : 'SPENT TODAY'}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.statValue, { color: ink }]}>
+                    {fmt(m.todayExpenseMinor)}
+                  </Text>
+                </View>
+
+                <View style={[styles.statDivider, { backgroundColor: dividerColor }]} />
+
+                <View style={[styles.statCol, styles.statColRight]}>
+                  <Text style={[styles.statLabel, { color: subInk }]}>
+                    {m.balanceMinor < 0
+                      ? 'SHORTFALL'
+                      : m.isPeriodEnded
+                        ? 'BUDGET'
+                        : bn
+                          ? 'PROTIDIN AVG'
+                          : 'AVG / DAY'}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.statValue,
+                      { color: m.balanceMinor < 0 ? theme.expense : ink },
+                    ]}
+                  >
+                    {m.balanceMinor < 0
+                      ? fmt(-m.balanceMinor)
+                      : m.isPeriodEnded
+                        ? 'Renew'
+                        : fmt(m.avgDailyBudgetLeftMinor)}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {multiple && (
+        <View
+          accessible
+          accessibilityLabel={`${activeWallet?.name}, wallet ${selected + 1} of ${wallets.length}`}
+          style={styles.dotsRow}
+        >
+          {wallets.map((w, i) => (
+            <View
+              key={w.id}
+              style={[
+                styles.dot,
+                {
+                  width: i === selected ? 18 : 6,
+                  backgroundColor:
+                    i === selected
+                      ? theme.isDark
+                        ? '#A4F2BF'
+                        : '#08754B'
+                      : theme.border,
+                },
+              ]}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  card: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+    gap: 6,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  walletName: {
+    flex: 1,
+    fontWeight: '700',
+    fontSize: 16,
+    letterSpacing: -0.2,
+  },
+  eyeBtn: {
+    padding: 4,
+  },
+  daysPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  daysPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.1,
+  },
+  balance: {
+    letterSpacing: -1,
+    fontSize: 34,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    paddingTop: 10,
+    gap: 12,
+  },
+  statCol: {
+    flex: 1,
+    gap: 2,
+  },
+  statColRight: {
+    alignItems: 'flex-end',
+  },
+  statDivider: {
+    width: 1,
+    height: 26,
+  },
+  statLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  statValue: {
+    fontSize: 15,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  dotsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 8,
+  },
+  dot: {
+    height: 6,
+    borderRadius: 3,
+  },
 });

@@ -105,7 +105,9 @@ export default function AnalyticsScreen() {
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [pinEnabled, setPinEnabled] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
+  const [showPinDisable, setShowPinDisable] = useState(false);
   const [newPin, setNewPin] = useState('');
+  const [confirmDisablePin, setConfirmDisablePin] = useState('');
   const [pinStatus, setPinStatus] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -152,6 +154,16 @@ export default function AnalyticsScreen() {
   };
 
   const handleDisablePin = async () => {
+    setPinStatus(null);
+    if (!isValidPin(confirmDisablePin.trim())) {
+      setPinStatus('Enter your current 4-digit PIN to disable lock.');
+      return;
+    }
+    const valid = await verifyStoredPin(confirmDisablePin.trim());
+    if (!valid) {
+      setPinStatus('Current PIN is incorrect.');
+      return;
+    }
     try {
       await clearStoredPin();
       if (await hasStoredPin()) throw new Error();
@@ -161,6 +173,8 @@ export default function AnalyticsScreen() {
     }
     setPinEnabled(false);
     setShowPinSetup(false);
+    setShowPinDisable(false);
+    setConfirmDisablePin('');
     setPinStatus('PIN lock disabled.');
   };
 
@@ -714,6 +728,7 @@ export default function AnalyticsScreen() {
 
         {section === 'settings' && (
           <>
+            {/* Card 1: Appearance & Preferences */}
             <View
               style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
@@ -750,21 +765,46 @@ export default function AnalyticsScreen() {
                 })}
               </View>
 
-              <PreferencesForm/>
               <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 2 }} />
+              <PreferencesForm />
+            </View>
+
+            {/* Card 2: Security (PIN Lock with current-PIN verification) */}
+            <View
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Security</Text>
 
               <View style={styles.cardHeaderRow}>
-                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '700' }}>
-                  App PIN Lock (4-Digit)
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '700' }}>
+                    App PIN Lock (4-Digit)
+                  </Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>
+                    {pinEnabled
+                      ? 'Active · Locks automatically when you leave the app.'
+                      : 'Protect your ledger with a 4-digit local PIN.'}
+                  </Text>
+                </View>
                 {pinEnabled ? (
-                  <Pressable onPress={() => void handleDisablePin()}>
+                  <Pressable
+                    onPress={() => {
+                      setShowPinDisable((v) => !v);
+                      setConfirmDisablePin('');
+                      setPinStatus(null);
+                    }}
+                  >
                     <Text style={{ color: theme.expense, fontSize: 13, fontWeight: '700' }}>
-                      Disable
+                      {showPinDisable ? 'Cancel' : 'Disable'}
                     </Text>
                   </Pressable>
                 ) : (
-                  <Pressable onPress={() => setShowPinSetup((v) => !v)}>
+                  <Pressable
+                    onPress={() => {
+                      setShowPinSetup((v) => !v);
+                      setPinStatus(null);
+                    }}
+                  >
                     <Text style={{ color: actionText, fontSize: 13, fontWeight: '700' }}>
                       {showPinSetup ? 'Cancel' : 'Set PIN'}
                     </Text>
@@ -777,7 +817,7 @@ export default function AnalyticsScreen() {
                   <TextInput
                     value={newPin}
                     onChangeText={setNewPin}
-                    placeholder="4-digit PIN"
+                    placeholder="New 4-digit PIN"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="number-pad"
                     secureTextEntry
@@ -804,9 +844,90 @@ export default function AnalyticsScreen() {
                 </View>
               ) : null}
 
+              {showPinDisable ? (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    value={confirmDisablePin}
+                    onChangeText={setConfirmDisablePin}
+                    placeholder="Enter current PIN"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    maxLength={4}
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        backgroundColor: theme.surfaceElevated,
+                        color: theme.textPrimary,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    onPress={() => void handleDisablePin()}
+                    style={[
+                      styles.btn,
+                      { flex: 0, paddingHorizontal: 16, backgroundColor: theme.expense },
+                    ]}
+                  >
+                    <Text style={styles.btnText}>Confirm</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               {pinStatus ? (
                 <Text style={{ color: theme.textSecondary, fontSize: 12 }}>{pinStatus}</Text>
               ) : null}
+            </View>
+
+            {/* Card 3: Data, Sync & About */}
+            <View
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Data & Account</Text>
+              <Pressable
+                onPress={() => router.setParams({ section: 'export' })}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 10,
+                  borderBottomWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                  Export & Backup Data (CSV / JSON)
+                </Text>
+                <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+              </Pressable>
+              <Pressable
+                onPress={() => router.setParams({ section: 'account' })}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 10,
+                  borderBottomWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                  Account & Cloud Sync
+                </Text>
+                <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+              </Pressable>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  paddingTop: 4,
+                }}
+              >
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>Spendly</Text>
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.0.0 · Offline-First</Text>
+              </View>
             </View>
           </>
         )}

@@ -37,6 +37,9 @@ export default function WalletsScreen() {
   const theme = useSpendlyTheme();
   const {value:{currency}}=usePreferences();
   const [newCurrency,setCurrency]=useState<string>(currency);
+  React.useEffect(() => {
+    setCurrency(currency);
+  }, [currency]);
   const {
     todayIso,
     wallets,allWallets,
