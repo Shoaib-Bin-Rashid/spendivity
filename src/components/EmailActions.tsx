@@ -19,7 +19,7 @@ export function EmailActions({email}:{email:string}){
  async function run(confirm:boolean){
    if(!action||lock.current)return;
    if(!email.trim())return say('Enter your email address first.');
-   if(action==='delete'&&(pendingCount||syncState!=='idle'))return say('Complete pending sync first.');
+   if(action==='delete'&&syncState==='syncing')return say('Wait for active sync to finish.');
    lock.current=true;wait(true);
    try{
      if(!confirm){await requestCode(action,email);say('Check your inbox for a one-time code.');return}

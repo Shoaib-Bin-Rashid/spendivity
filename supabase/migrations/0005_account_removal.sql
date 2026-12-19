@@ -5,8 +5,8 @@ declare actor uuid := auth.uid();
 begin
   if actor is null or actor is distinct from expected_owner or not exists (
     select 1 from jsonb_array_elements(auth.jwt()->'amr') as methods(item)
-    where item->>'method'='otp'
-      and (item->>'timestamp')::bigint between extract(epoch from now())::bigint-300 and extract(epoch from now())::bigint
+    where item->>'method' in ('otp', 'oauth', 'sso/saml')
+      and (item->>'timestamp')::bigint between extract(epoch from now())::bigint-300 and extract(epoch from now())::bigint+60
   ) then
     raise exception 'Confirm your email again' using errcode='42501';
   end if;

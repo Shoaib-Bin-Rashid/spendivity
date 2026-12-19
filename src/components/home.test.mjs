@@ -35,7 +35,7 @@ it.each([[360,640,false],[412,915,true],[1024,768,true],[1440,900,false]])('rend
  expect(html).toContain('Tk 300');
  expect(html).toContain('10 days left');
  expect([...html.matchAll(/data-testid="key-([^"]+)"/g)].map(x=>x[1])).toEqual(['CLEAR','BACKSPACE','Transfer','/','7','8','9','*','4','5','6','-','1','2','3','+','Income','0','.','Spend']);
- expect([...html.matchAll(/data-testid="nav-([^"]+)"/g)].map(x=>x[1])).toEqual(['History','Wallets','Insights','More']);
+ expect([...html.matchAll(/data-testid="nav-([^"]+)"/g)].map(x=>x[1])).toEqual(['History','Wallets','Insights','Menu']);
  data.entries.push({...entry,type:'expense',amountMinor:99000});
  const posted=render();
  for(const v of ['2,010','1,240','201'])expect(posted).toContain('Tk '+v);

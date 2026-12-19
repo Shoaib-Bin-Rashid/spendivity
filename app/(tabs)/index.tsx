@@ -44,7 +44,7 @@ const nav = [
   ['History', 'time-outline', '/history'],
   ['Wallets', 'wallet-outline', '/wallets'],
   ['Insights', 'bar-chart-outline', '/analytics'],
-  ['More', 'ellipsis-horizontal', null],
+  ['Menu', 'menu-outline', null],
 ] as const;
 const errors = {
   empty: 'Enter an amount',

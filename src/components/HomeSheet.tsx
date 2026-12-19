@@ -128,11 +128,23 @@ export function HomeSheet({
     Animated.spring(progress, {
       toValue: 1,
       useNativeDriver: true,
-      damping: 26,
-      stiffness: 280,
-      mass: 0.85,
+      damping: 28,
+      stiffness: 320,
+      mass: 0.8,
     }).start();
   }, [reducedMotion, progress]);
+
+  const animateClose = () => {
+    if (reducedMotion) {
+      close();
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => close());
+  };
 
   const input = {
     color: t.textPrimary,
@@ -208,7 +220,7 @@ export function HomeSheet({
     apply({ ...draft, occurredAt: manual ? (instant ?? undefined) : undefined });
   }
 
-  const dismiss = () => (section === initial ? close() : set(initial));
+  const dismiss = () => (section === initial ? animateClose() : set(initial));
   const {
     names: categories,
     expenseNames,
@@ -278,7 +290,7 @@ export function HomeSheet({
             opacity: progress,
           }}
         >
-          <Pressable accessibilityLabel="Dismiss" onPress={close} style={{ flex: 1 }} />
+          <Pressable accessibilityLabel="Dismiss" onPress={animateClose} style={{ flex: 1 }} />
         </Animated.View>
 
         <Animated.View
@@ -315,7 +327,7 @@ export function HomeSheet({
             }}
           >
             <Text accessibilityRole="header" style={{ color: t.textPrimary, fontSize: 21, fontWeight: '700' }}>
-              {section}
+              {section === 'More' ? 'Menu' : section}
             </Text>
             <Pressable
               accessibilityLabel="Close"
@@ -360,7 +372,6 @@ export function HomeSheet({
                         ) {
                           return set(label);
                         }
-                        close();
                         if (label === 'Transfers' || label === 'Budgets') {
                           router.navigate({ pathname: '/wallets', params: { action: label } });
                         } else {
@@ -378,6 +389,8 @@ export function HomeSheet({
                             },
                           });
                         }
+                        // Defer closing sheet until the incoming screen glides over it (zero 1ms Home flash)
+                        setTimeout(() => close(), reducedMotion ? 0 : 220);
                       }}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
