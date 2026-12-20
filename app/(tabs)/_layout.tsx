@@ -29,7 +29,12 @@ export default function TabsLayout() {
   }
 
   if (!onboardingCompleted) {
-    return <OnboardingSetup />;
+    return (
+      <>
+        <OnboardingSetup />
+        <GuestMergeModal />
+      </>
+    );
   }
 
   return (

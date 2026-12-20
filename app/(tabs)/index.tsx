@@ -474,6 +474,105 @@ function Calculator() {
     );
   }
 
+  const statusRow = (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        height: inDesktopShell ? undefined : 26,
+        minHeight: inDesktopShell ? 28 : 26,
+        marginTop: inDesktopShell ? 4 : 0,
+        marginBottom: inDesktopShell ? 0 : -2,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: receipt ? 'flex-start' : 'space-between',
+        gap: 8,
+      }}
+    >
+      {receipt && !message && !limited ? (
+        <Animated.View
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            opacity: receiptAnim,
+            transform: [
+              {
+                translateY: receiptAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [8, 0],
+                }),
+              },
+            ],
+          }}
+        >
+          <Text
+            testID="receipt"
+            numberOfLines={1}
+            style={{ color: t.textPrimary, flex: 1, fontWeight: '600', fontSize: 12.5 }}
+          >
+            {receipt.label}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 28, justifyContent: 'center' }}
+            onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
+          >
+            <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Edit</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 28, justifyContent: 'center' }}
+            onPress={() => void undo()}
+          >
+            <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Undo</Text>
+          </Pressable>
+        </Animated.View>
+      ) : (
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text numberOfLines={1} style={{ color: t.textSecondary, fontSize: 12.5, flexShrink: 1 }}>
+            {limited
+              ? 'Limit reached. Use backspace or AC.'
+              : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
+          </Text>
+          {budgetPreview && !message && (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              style={{
+                color: budgetPreview.over ? t.expense : t.textSecondary,
+                fontSize: 12,
+                fontWeight: '600',
+                fontVariant: ['tabular-nums'],
+                textAlign: 'right',
+                marginLeft: 'auto',
+              }}
+            >
+              {budgetPreview.text}
+            </Text>
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  const quickTints = t.isDark
+    ? [
+        { bg: 'rgba(245, 158, 11, 0.13)', border: 'rgba(245, 158, 11, 0.22)', text: '#FBBF24', activeBg: '#D97706' },
+        { bg: 'rgba(59, 130, 246, 0.13)', border: 'rgba(59, 130, 246, 0.22)', text: '#60A5FA', activeBg: '#2563EB' },
+        { bg: 'rgba(236, 72, 153, 0.13)', border: 'rgba(236, 72, 153, 0.22)', text: '#F472B6', activeBg: '#DB2777' },
+        { bg: 'rgba(139, 92, 246, 0.13)', border: 'rgba(139, 92, 246, 0.22)', text: '#A78BFA', activeBg: '#7C3AED' },
+        { bg: 'rgba(16, 185, 129, 0.13)', border: 'rgba(16, 185, 129, 0.22)', text: '#34D399', activeBg: '#059669' },
+      ]
+    : [
+        { bg: '#FFF5E8', border: '#FDE5C6', text: '#B45309', activeBg: '#D97706' },
+        { bg: '#EDF5FF', border: '#D4E6FF', text: '#1D4ED8', activeBg: '#2563EB' },
+        { bg: '#FDF0F6', border: '#FAD8E9', text: '#BE185D', activeBg: '#DB2777' },
+        { bg: '#F3F0FF', border: '#E2DAFF', text: '#6D28D9', activeBg: '#7C3AED' },
+        { bg: '#EBF8F3', border: '#CDEEE1', text: '#047857', activeBg: '#059669' },
+      ];
+
   const preview = result.ok && result.hasOperator && !limited;
   const overview = (
     <View
@@ -502,11 +601,12 @@ function Calculator() {
       >
         <View
           style={{
-            height: inDesktopShell ? undefined : 72,
-            minHeight: inDesktopShell ? 84 : 72,
+            height: inDesktopShell ? undefined : 108,
+            minHeight: inDesktopShell ? 108 : 108,
             alignItems: 'flex-end',
             justifyContent: 'flex-end',
             paddingTop: inDesktopShell ? 4 : 0,
+            gap: 4,
           }}
         >
           <ScrollView
@@ -519,8 +619,9 @@ function Calculator() {
             <Text
               testID="expression"
               style={{
-                letterSpacing: -0.8,
-                fontSize: preview ? 23 : 38,
+                letterSpacing: preview ? -0.8 : -1.4,
+                fontSize: preview ? 34 : 58,
+                lineHeight: preview ? 40 : 66,
                 fontWeight: '600',
                 fontVariant: ['tabular-nums'],
                 color: t.textPrimary,
@@ -539,7 +640,9 @@ function Calculator() {
               numberOfLines={1}
               adjustsFontSizeToFit
               style={{
-                fontSize: 28,
+                fontSize: 46,
+                lineHeight: 52,
+                letterSpacing: -1.0,
                 color: t.textPrimary,
                 fontWeight: '700',
                 fontVariant: ['tabular-nums'],
@@ -549,82 +652,7 @@ function Calculator() {
             </Text>
           )}
         </View>
-        <View
-          accessibilityLiveRegion="polite"
-          style={{
-            height: inDesktopShell ? undefined : 30,
-            minHeight: inDesktopShell ? 30 : 30,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: receipt ? 'flex-start' : 'space-between',
-            gap: 8,
-          }}
-        >
-          {receipt && !message && !limited ? (
-            <Animated.View
-              style={{
-                flex: 1,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                opacity: receiptAnim,
-                transform: [
-                  {
-                    translateY: receiptAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [8, 0],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <Text
-                testID="receipt"
-                numberOfLines={1}
-                style={{ color: t.textPrimary, flex: 1, fontWeight: '600' }}
-              >
-                {receipt.label}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 32, justifyContent: 'center' }}
-                onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
-              >
-                <Text style={{ color, fontWeight: '700' }}>Edit</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 32, justifyContent: 'center' }}
-                onPress={() => void undo()}
-              >
-                <Text style={{ color, fontWeight: '700' }}>Undo</Text>
-              </Pressable>
-            </Animated.View>
-          ) : (
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <Text numberOfLines={1} style={{ color: t.textSecondary, fontSize: 12.5, flexShrink: 1 }}>
-                {limited
-                  ? 'Limit reached. Use backspace or AC.'
-                  : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
-              </Text>
-              {budgetPreview && !message && (
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                  style={{
-                    color: budgetPreview.over ? t.expense : t.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: '600',
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {budgetPreview.text}
-                </Text>
-              )}
-            </View>
-          )}
-        </View>
+        {inDesktopShell ? statusRow : null}
         {inDesktopShell ? (
           <View
             style={{
@@ -733,6 +761,7 @@ function Calculator() {
           : { width: pad, gap }
       }
     >
+      {!inDesktopShell ? statusRow : null}
       {showQuickCategories !== false ? (
         <View
           style={{
@@ -744,8 +773,9 @@ function Calculator() {
             paddingBottom: 2,
           }}
         >
-          {quickCategories.map((cat) => {
+          {quickCategories.map((cat, idx) => {
             const active = splitCategory(meta.category).main === cat;
+            const tint = quickTints[idx % 4]!;
             return (
               <Pressable
                 key={cat}
@@ -765,9 +795,9 @@ function Calculator() {
                   paddingHorizontal: inDesktopShell ? 8 : 5,
                   paddingVertical: inDesktopShell ? 8 : 6,
                   borderRadius: 999,
-                  backgroundColor: active ? t.accent : t.keyBg,
+                  backgroundColor: active ? tint.activeBg : tint.bg,
                   borderWidth: 1,
-                  borderColor: active ? t.accent : 'transparent',
+                  borderColor: active ? tint.activeBg : 'transparent',
                 }}
               >
                 <Text
@@ -776,8 +806,8 @@ function Calculator() {
                   minimumFontScale={0.82}
                   style={{
                     fontSize: 12,
-                    fontWeight: '600',
-                    color: active ? '#FFFFFF' : t.textSecondary,
+                    fontWeight: active ? '700' : '600',
+                    color: active ? '#FFFFFF' : tint.text,
                   }}
                 >
                   {cat}
@@ -788,6 +818,7 @@ function Calculator() {
           {(() => {
             const selectedMain = splitCategory(meta.category).main;
             const customSelected = Boolean(selectedMain && !quickCategories.includes(selectedMain));
+            const moreTint = quickTints[4]!;
             return (
               <Pressable
                 key="quick-more"
@@ -808,9 +839,9 @@ function Calculator() {
                   paddingHorizontal: inDesktopShell ? 8 : 5,
                   paddingVertical: inDesktopShell ? 8 : 6,
                   borderRadius: 999,
-                  backgroundColor: customSelected ? t.accent : t.keyBg,
+                  backgroundColor: customSelected ? moreTint.activeBg : moreTint.bg,
                   borderWidth: 1,
-                  borderColor: customSelected ? t.accent : 'transparent',
+                  borderColor: customSelected ? moreTint.activeBg : 'transparent',
                 }}
               >
                 <Text
@@ -819,8 +850,8 @@ function Calculator() {
                   minimumFontScale={0.82}
                   style={{
                     fontSize: 12,
-                    fontWeight: '600',
-                    color: customSelected ? '#FFFFFF' : t.textSecondary,
+                    fontWeight: customSelected ? '700' : '600',
+                    color: customSelected ? '#FFFFFF' : moreTint.text,
                   }}
                 >
                   {customSelected ? selectedMain : 'More'}
@@ -963,9 +994,9 @@ function Calculator() {
             style={{
               flex: 1,
               paddingTop: 4,
-              paddingBottom: 12,
+              paddingBottom: 8,
               alignItems: 'center',
-              justifyContent: 'flex-start',
+              justifyContent: 'space-between',
               gap: 4,
             }}
           >

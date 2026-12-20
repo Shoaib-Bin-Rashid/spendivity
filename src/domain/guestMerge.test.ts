@@ -3,6 +3,7 @@ import {
   analyzeGuestCloudConflict,
   buildGuestMergePlan,
   defaultGuestMergeDecisions,
+  guestSnapshotSignature,
 } from './guestMerge';
 import type { Transaction, Wallet } from './types';
 
@@ -192,5 +193,37 @@ describe('guestMerge — returning-user guest vs cloud conflict protection', () 
       skipGuestTxIds: new Set(['tx-g-coffee']),
     });
     expect(skippedPlan.transactionsToImport).toHaveLength(0);
+  });
+
+  it('computes per-wallet balance summaries and changes signature whenever guest data changes', () => {
+    const cloudCash = makeWallet('w-cloud-1', 'Cash', 'user-1');
+    const guestCash = makeWallet('w-guest-1', 'Cash', null);
+    const cloudTxs = [makeTx('tx-c-open', 'w-cloud-1', 'income', 500000, 'Opening Balance', '2026-12-01')];
+    const guestTxs = [
+      makeTx('tx-g-open', 'w-guest-1', 'income', 300000, 'Opening Balance', '2026-12-18'),
+      makeTx('tx-g-1', 'w-guest-1', 'expense', 50000, 'Food', '2026-12-19'),
+    ];
+
+    const analysis = analyzeGuestCloudConflict([guestCash], guestTxs, [cloudCash], cloudTxs);
+    expect(analysis.cloudSummary.walletBalances).toEqual([
+      { id: 'w-cloud-1', name: 'Cash', currencyCode: 'BDT', balanceMinor: 500000 },
+    ]);
+    expect(analysis.guestSummary.walletBalances).toEqual([
+      { id: 'w-guest-1', name: 'Cash', currencyCode: 'BDT', balanceMinor: 250000 },
+    ]);
+    expect(analysis.hasUnmergedGuestData).toBe(true);
+
+    // Fresh cloud account (0 cloud wallets) still flags hasUnmergedGuestData so user can sync local wallets!
+    const freshAnalysis = analyzeGuestCloudConflict([guestCash], guestTxs, [], []);
+    expect(freshAnalysis.hasConflict).toBe(false);
+    expect(freshAnalysis.hasUnmergedGuestData).toBe(true);
+
+    // Signature changes when user signs out and adds/edits another local entry
+    const sig1 = guestSnapshotSignature([guestCash], guestTxs);
+    const sig2 = guestSnapshotSignature(
+      [guestCash],
+      [...guestTxs, makeTx('tx-g-2', 'w-guest-1', 'expense', 10000, 'Transport', '2026-12-20')]
+    );
+    expect(sig1).not.toBe(sig2);
   });
 });

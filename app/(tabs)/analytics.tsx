@@ -1240,7 +1240,7 @@ export default function AnalyticsScreen() {
                 }}
               >
                 <Text style={{ color: theme.textMuted, fontSize: 12 }}>Spendly</Text>
-                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.2.1 · Offline-First</Text>
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.2.2 · Offline-First</Text>
               </View>
             </View>
           </>

@@ -5,9 +5,17 @@ import { generateUuidV4, type Transaction, type Wallet } from './types';
 export type SameNameDecision = 'merge' | 'separate';
 export type OpeningBalanceChoice = 'keep_cloud' | 'keep_device' | 'keep_both';
 
+export interface WalletBalanceSummary {
+  id: string;
+  name: string;
+  currencyCode: string;
+  balanceMinor: number;
+}
+
 export interface LedgerSideSummary {
   walletCount: number;
   walletNames: string[];
+  walletBalances: WalletBalanceSummary[];
   transactionCount: number;
   earliestDate: string | null;
   latestDate: string | null;
@@ -34,6 +42,7 @@ export interface GuestCloudAnalysis {
   sameNameConflicts: SameNameConflict[];
   possibleDuplicates: PossibleDuplicate[];
   hasConflict: boolean;
+  hasUnmergedGuestData: boolean;
 }
 
 export interface GuestMergeDecisions {
@@ -84,10 +93,34 @@ function summarizeSide(wallets: readonly Wallet[], transactions: readonly Transa
   return {
     walletCount: activeWallets.length,
     walletNames: activeWallets.map((w) => w.name),
+    walletBalances: activeWallets.map((w) => ({
+      id: w.id,
+      name: w.name,
+      currencyCode: w.currencyCode,
+      balanceMinor: computeWalletBalanceMinor(w.id, activeTxs),
+    })),
     transactionCount: activeTxs.length,
     earliestDate: earliest,
     latestDate: latest,
   };
+}
+
+export function guestSnapshotSignature(
+  guestWallets: readonly Wallet[],
+  guestTransactions: readonly Transaction[]
+): string {
+  const activeW = guestWallets
+    .filter((w) => !w.deletedAt && !w.archived)
+    .map((w) => `${w.id}@${w.updatedAt}@${w.name}`)
+    .sort()
+    .join(',');
+  const activeT = guestTransactions.filter((t) => !t.deletedAt);
+  let latestTxStamp = '';
+  for (const t of activeT) {
+    const stamp = `${t.updatedAt}:${t.id}`;
+    if (stamp > latestTxStamp) latestTxStamp = stamp;
+  }
+  return `w=${activeW}|tc=${activeT.length}|lt=${latestTxStamp}`;
 }
 
 export function analyzeGuestCloudConflict(
@@ -175,6 +208,7 @@ export function analyzeGuestCloudConflict(
     sameNameConflicts,
     possibleDuplicates,
     hasConflict: guestSummary.walletCount > 0 && cloudSummary.walletCount > 0,
+    hasUnmergedGuestData: guestSummary.walletCount > 0,
   };
 }
 

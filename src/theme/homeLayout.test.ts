@@ -6,6 +6,6 @@ it.each([[320,568],[360,640],[375,667],[393,765],[412,915],[640,360],[760,350],[
   expect(size*4+24).toBeLessThanOrEqual(pad);
   expect((wide?body+pad+32:body)+32).toBeLessThanOrEqual(width);
   if(wide)expect(size*5+gap*5+55+24).toBeLessThanOrEqual(height);
-  if(!wide&&height>=720)expect(size*5+gap*5+82+306+34).toBeLessThanOrEqual(height);
+  if(!wide&&height>=720)expect(size*5+gap*5+82+314+34).toBeLessThanOrEqual(height);
   if(height<=390)expect(wide).toBe(true);
 });

@@ -21,6 +21,7 @@ import {
   analyzeGuestCloudConflict,
   buildGuestMergePlan,
   defaultGuestMergeDecisions,
+  guestSnapshotSignature,
   type GuestCloudAnalysis,
   type GuestMergeDecisions,
   type OpeningBalanceChoice,
@@ -45,7 +46,7 @@ export function GuestMergeModal({
   onManualClose?: () => void;
 }) {
   const theme = useSpendlyTheme();
-  const { user, wallets, transactions, lastSyncedAt, syncState, refreshLocal, syncNow, signOut } =
+  const { user, wallets, transactions, lastSyncedAt, syncState, refreshLocal, syncNow, signOut, completeOnboarding } =
     useSpendly();
   const [visible, setVisible] = useState(false);
   const [step, setStep] = useState<'choice' | 'merge'>('choice');
@@ -65,31 +66,35 @@ export function GuestMergeModal({
     return { activeGw, activeGt };
   }, []);
 
-  // Auto-open ONLY after cloud sync confirmed (never assume "no backup" on network failure!)
+  // Reset check guard whenever the user signs out so signing back in always re-checks local edits!
+  useEffect(() => {
+    if (!user) {
+      checkedForUserRef.current = null;
+      setVisible(false);
+    }
+  }, [user]);
+
+  // Auto-open ONLY after initial cloud sync completes (never assume "no backup" on network failure!)
   useEffect(() => {
     if (manualOpen) return;
-    if (!user || !lastSyncedAt || syncState === 'error') return;
+    if (!user || !lastSyncedAt || syncState === 'syncing' || syncState === 'error') return;
     if (checkedForUserRef.current === user.id) return;
 
     let cancelled = false;
     void (async () => {
       try {
         const { activeGw, activeGt } = await loadGuestSnapshot();
-        if (cancelled || activeGw.length === 0) {
+        if (cancelled) return;
+        if (activeGw.length === 0) {
           checkedForUserRef.current = user.id;
           return;
         }
-        const activeCloudWallets = wallets.filter((w) => !w.deletedAt && !w.archived);
-        if (activeCloudWallets.length === 0) {
-          checkedForUserRef.current = user.id;
-          return;
-        }
-        const sig = `${activeGw.length}:${activeGt.length}:${activeGt[0]?.id ?? ''}`;
+        const sig = guestSnapshotSignature(activeGw, activeGt);
         const prev = await getSyncMeta(`guest_merge_seen_${user.id}`);
         checkedForUserRef.current = user.id;
         if (prev === sig || cancelled) return;
         const analysis = analyzeGuestCloudConflict(activeGw, activeGt, wallets, transactions);
-        if (analysis.hasConflict && !cancelled) {
+        if (analysis.hasUnmergedGuestData && !cancelled) {
           setDecisions(defaultGuestMergeDecisions(analysis));
           setStep('choice');
           setStatus(null);
@@ -166,7 +171,7 @@ export function GuestMergeModal({
 
   const markSeen = useCallback(async () => {
     if (!user) return;
-    const sig = `${guestWallets.length}:${guestTxs.length}:${guestTxs[0]?.id ?? ''}`;
+    const sig = guestSnapshotSignature(guestWallets, guestTxs);
     await setSyncMeta(`guest_merge_seen_${user.id}`, sig).catch(() => undefined);
   }, [user, guestWallets, guestTxs]);
 
@@ -208,6 +213,9 @@ export function GuestMergeModal({
         mergePlan.walletMap
       );
       await markSeen();
+      if (wallets.length === 0) {
+        await completeOnboarding();
+      }
       await refreshLocal();
       await syncNow();
       closeModal();
@@ -258,7 +266,9 @@ export function GuestMergeModal({
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: theme.textPrimary }]}>
                 {step === 'choice'
-                  ? 'Previous Account & Device Data Found'
+                  ? analysis?.cloudSummary.walletCount
+                    ? 'Account & Device Wallets Differ'
+                    : 'Sync Your Offline Wallets?'
                   : 'Review Merge & Final Balances'}
               </Text>
               <Text style={{ color: theme.textSecondary, fontSize: 12.5, marginTop: 2 }}>
@@ -295,9 +305,15 @@ export function GuestMergeModal({
                       {analysis.cloudSummary.walletCount} wallet{analysis.cloudSummary.walletCount === 1 ? '' : 's'} ·{' '}
                       {analysis.cloudSummary.transactionCount} entries
                     </Text>
-                    <Text numberOfLines={2} style={[styles.sideMeta, { color: theme.textSecondary }]}>
-                      {analysis.cloudSummary.walletNames.join(', ') || 'None'}
-                    </Text>
+                    {analysis.cloudSummary.walletBalances.length ? (
+                      analysis.cloudSummary.walletBalances.slice(0, 4).map((wb) => (
+                        <Text key={wb.id} numberOfLines={1} style={[styles.sideMeta, { color: theme.textSecondary }]}>
+                          {wb.name}: {formatMinor(wb.balanceMinor, wb.currencyCode, { hideZeroDecimals: true })}
+                        </Text>
+                      ))
+                    ) : (
+                      <Text style={[styles.sideMeta, { color: theme.textSecondary }]}>No cloud wallets yet</Text>
+                    )}
                     <Text style={[styles.sideMeta, { color: theme.textMuted }]}>
                       {formatRange(analysis.cloudSummary.earliestDate, analysis.cloudSummary.latestDate)}
                     </Text>
@@ -319,9 +335,11 @@ export function GuestMergeModal({
                       {analysis.guestSummary.walletCount} wallet{analysis.guestSummary.walletCount === 1 ? '' : 's'} ·{' '}
                       {analysis.guestSummary.transactionCount} entries
                     </Text>
-                    <Text numberOfLines={2} style={[styles.sideMeta, { color: theme.textSecondary }]}>
-                      {analysis.guestSummary.walletNames.join(', ') || 'None'}
-                    </Text>
+                    {analysis.guestSummary.walletBalances.slice(0, 4).map((wb) => (
+                      <Text key={wb.id} numberOfLines={1} style={[styles.sideMeta, { color: theme.textSecondary }]}>
+                        {wb.name}: {formatMinor(wb.balanceMinor, wb.currencyCode, { hideZeroDecimals: true })}
+                      </Text>
+                    ))}
                     <Text style={[styles.sideMeta, { color: theme.textMuted }]}>
                       {formatRange(analysis.guestSummary.earliestDate, analysis.guestSummary.latestDate)}
                     </Text>
@@ -329,18 +347,48 @@ export function GuestMergeModal({
                   </View>
                 </View>
 
+                {(analysis.sameNameConflicts.length > 0 || analysis.possibleDuplicates.length > 0) ? (
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      { backgroundColor: theme.surfaceElevated, borderColor: theme.warning },
+                    ]}
+                  >
+                    <Text style={{ color: theme.warning, fontSize: 12.5, fontWeight: '700' }}>
+                      Contradictions detected
+                    </Text>
+                    <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                      {analysis.sameNameConflicts.length > 0
+                        ? `${analysis.sameNameConflicts.length} matching wallet name(s): ${analysis.sameNameConflicts.map((c) => c.guestWallet.name).join(', ')}. `
+                        : ''}
+                      {analysis.possibleDuplicates.length > 0
+                        ? `${analysis.possibleDuplicates.length} possible duplicate entry(ies). `
+                        : ''}
+                      Choose Option 1 to inspect &amp; pick which values to keep.
+                    </Text>
+                  </View>
+                ) : null}
+
                 {/* 4 Clear Options */}
                 <Pressable
                   accessibilityRole="button"
                   disabled={busy}
-                  onPress={() => setStep('merge')}
+                  onPress={() =>
+                    analysis.cloudSummary.walletCount === 0
+                      ? void handleConfirmMerge()
+                      : setStep('merge')
+                  }
                   style={[styles.optionCard, { backgroundColor: theme.accent, borderColor: theme.accent }]}
                 >
                   <Text style={{ color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' }}>
-                    1. Keep Both (Recommended)
+                    {analysis.cloudSummary.walletCount === 0
+                      ? '1. Sync Device Wallets to Account (Recommended)'
+                      : '1. Keep Both & Resolve Conflicts (Recommended)'}
                   </Text>
                   <Text style={{ color: 'rgba(255,255,255,0.88)', fontSize: 12.5 }}>
-                    Combine cloud &amp; device history safely with opening-balance &amp; duplicate preview.
+                    {analysis.cloudSummary.walletCount === 0
+                      ? 'Copy your offline wallets & history into this cloud account safely.'
+                      : 'Compare conflicting wallets, choose opening balances & duplicates, and preview final totals.'}
                   </Text>
                 </Pressable>
 
