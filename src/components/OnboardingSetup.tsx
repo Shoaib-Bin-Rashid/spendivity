@@ -13,10 +13,12 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { OAuthProvider } from '@/data/oauth';
 const isAppleAuthEnabled = process.env.EXPO_PUBLIC_ENABLE_APPLE_AUTH === 'true';
+import { usePreferences } from '@/components/Preferences';
 import { addDaysToIsoDate, toLocalIsoDate, parseAmountToMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
@@ -28,6 +30,9 @@ type OnboardingStep = 'welcome' | 'setup' | 'sync' | 'returning_signin';
 
 export function OnboardingSetup() {
   const theme = useSpendlyTheme();
+  const { save: savePrefs } = usePreferences();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 680;
   const {
     wallets,
     createWallet,
@@ -97,6 +102,7 @@ export function OnboardingSetup() {
         durationDays: days,
         isDefault: true,
       });
+      savePrefs?.({ currency });
       if (user) {
         await completeOnboarding();
       } else {
@@ -268,15 +274,39 @@ export function OnboardingSetup() {
   );
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
+    <SafeAreaView
+      style={[
+        styles.safe,
+        { backgroundColor: isWideWeb ? (theme.isDark ? '#000000' : '#F3F5F8') : theme.bg },
+      ]}
+    >
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[
+            styles.container,
+            isWideWeb && { alignItems: 'center', paddingVertical: 40 },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
+          <View
+            style={
+              isWideWeb
+                ? {
+                    width: '100%',
+                    maxWidth: 460,
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    borderWidth: 1,
+                    borderRadius: 24,
+                    padding: 28,
+                    gap: 18,
+                  }
+                : { width: '100%', gap: 18 }
+            }
+          >
           {/* STEP 1: Minimal Welcome */}
           {step === 'welcome' ? (
             <View style={styles.welcomeWrap}>
@@ -536,6 +566,7 @@ export function OnboardingSetup() {
               )}
             </>
           ) : null}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

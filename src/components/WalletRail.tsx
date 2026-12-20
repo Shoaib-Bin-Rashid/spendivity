@@ -9,7 +9,7 @@ import { useSpendlyTheme } from '@/theme/tokens';
 import { resolveWalletColor } from '@/theme/walletColors';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -204,7 +204,7 @@ export const WalletRail = React.memo(function WalletRail({
             <Pressable
               key={w.id}
               testID={'wallet-' + i}
-              accessibilityRole="button"
+              accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
               accessibilityState={{ selected: current }}
               accessibilityHint={current ? 'Open wallets list' : 'Select wallet'}
               disabled={disabled}

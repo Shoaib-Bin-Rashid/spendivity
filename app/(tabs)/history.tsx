@@ -1,3 +1,4 @@
+import {useDesktopShell} from '@/components/DesktopShell';
 import {assignCategory as assignRows} from '@/data/sqlite';
 import {localDay,dayInZone,instantInZone} from '@/domain/calendar';
 import {isReserved} from '@/domain/effects';
@@ -52,6 +53,7 @@ function minorToInputString(minor: number): string {
 
 export default function HistoryScreen() {
   const theme = useSpendlyTheme();
+  const inDesktopShell = useDesktopShell();
   const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
   const {
     value: { mask },
@@ -503,17 +505,25 @@ export default function HistoryScreen() {
         )
       : [];
 
+  const pageBg = inDesktopShell ? (theme.isDark ? '#000000' : '#F3F5F8') : theme.bg;
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
-      <View style={styles.container}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
+      <View
+        style={[
+          styles.container,
+          inDesktopShell && { maxWidth: 920, width: '100%', alignSelf: 'center', paddingHorizontal: 28, paddingTop: 22 },
+        ]}
+      >
         <View style={styles.toolbar}>
-          <Pressable
-            accessibilityLabel="Back to calculator"
-            onPress={() => router.navigate('/')}
-            style={styles.iconActionBtn}
-          >
-            <Ionicons name="arrow-back" size={24} color={theme.textPrimary} />
-          </Pressable>
+          {!inDesktopShell ? (
+            <Pressable
+              accessibilityLabel="Back to calculator"
+              onPress={() => router.navigate('/')}
+              style={styles.iconActionBtn}
+            >
+              <Ionicons name="arrow-back" size={24} color={theme.textPrimary} />
+            </Pressable>
+          ) : null}
           <Text style={[styles.heading, { color: theme.textPrimary, flex: 1 }]}>History</Text>
           <Pressable
             style={styles.iconActionBtn}

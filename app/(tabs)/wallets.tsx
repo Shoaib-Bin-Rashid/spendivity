@@ -1,3 +1,4 @@
+import {useDesktopShell} from '@/components/DesktopShell';
 import {endOfMonth} from '@/domain/periods';
 import {
   defaultWalletCardConfig,
@@ -50,6 +51,7 @@ const WALLET_KINDS: readonly WalletKind[] = ['main', 'cash', 'bank', 'bkash', 'n
 
 export default function WalletsScreen() {
   const theme = useSpendlyTheme();
+  const inDesktopShell = useDesktopShell();
   const {
     value: { currency, mask, walletColors, walletConfigs },
     save: savePrefs,
@@ -467,10 +469,18 @@ export default function WalletsScreen() {
     savePrefs({ walletConfigs: { ...walletConfigs, [walletId]: merged } });
   }
 
+  const pageBg = inDesktopShell ? (theme.isDark ? '#000000' : '#F3F5F8') : theme.bg;
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Pressable accessibilityRole="button" onPress={()=>router.navigate('/')} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:theme.textPrimary}}>‹ Calculator</Text></Pressable>
+    <SafeAreaView style={[styles.safe, { backgroundColor: pageBg }]} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          inDesktopShell && { maxWidth: 920, width: '100%', alignSelf: 'center', paddingHorizontal: 28, paddingTop: 22 },
+        ]}
+      >
+        {!inDesktopShell ? (
+          <Pressable accessibilityRole="button" onPress={()=>router.navigate('/')} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:theme.textPrimary}}>‹ Calculator</Text></Pressable>
+        ) : null}
         {!!notice&&<Pressable onPress={()=>setNotice('')}><Text style={{color:theme.textPrimary}}>{notice} · Dismiss</Text></Pressable>}
         <View style={styles.headerRow}>
           <Text style={[styles.heading, { color: theme.textPrimary }]}>Wallets</Text>

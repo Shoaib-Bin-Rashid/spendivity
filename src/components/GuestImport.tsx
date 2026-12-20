@@ -21,7 +21,9 @@ export function GuestImport(){
       const [wallets,transactions]=await Promise.all([listLocalWallets(),listLocalTransactions()]);
       if(!wallets.length){say('No guest wallets on this device.');return}
       set({wallets,transactions});
-      say('Copy '+wallets.length+' wallets and up to '+transactions.length+' entries to your account? This includes notes. Existing device copies and later edits are skipped. Plans stay local. The original guest ledger stays separate.');
+      const wWord = wallets.length === 1 ? 'wallet' : 'wallets';
+      const eWord = transactions.length === 1 ? 'entry' : 'entries';
+      say('Copy '+wallets.length+' '+wWord+' and up to '+transactions.length+' '+eWord+' to your account? This includes notes. Existing device copies and later edits are skipped. Plans stay local. The original guest ledger stays separate.');
     }else{
       await importGuest(source.wallets,source.transactions,owner);
       set(null);

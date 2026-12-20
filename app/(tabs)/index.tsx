@@ -1,10 +1,12 @@
 import { useCatalog } from '@/components/CategoryEditor';
+import { useDesktopShell } from '@/components/DesktopShell';
 import { useDraft } from '@/components/DraftMemory';
 import { HomeSheet, type Details } from '@/components/HomeSheet';
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
 import { WalletRail } from '@/components/WalletRail';
 import { evaluatePost } from '@/domain/calculator';
 import { splitCategory } from '@/domain/categories';
+import { isReserved } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
 import { useSpendly } from '@/store/SpendlyContext';
@@ -178,12 +180,20 @@ function Calculator() {
   } = useSpendly();
   const { width, height } = useWindowDimensions();
   const inset = useSafeAreaInsets();
+  const inDesktopShell = useDesktopShell();
+  const contentWidth = inDesktopShell ? Math.max(640, width - 248 - 48) : width - inset.left - inset.right;
   const { body, pad, wide, gap, size } = homeLayout(
-    width - inset.left - inset.right,
+    contentWidth,
     height - inset.top - inset.bottom,
     wallets.length > 1,
     showQuickCategories !== false ? 26 : 4
   );
+  const recentTxs = useMemo(() => {
+    if (!inDesktopShell || !w) return [];
+    return transactions
+      .filter((tx) => tx.walletId === w.id && !tx.deletedAt && !isReserved(tx.category))
+      .slice(0, 4);
+  }, [inDesktopShell, w, transactions]);
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { quickCategories } = useCatalog();
   const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
@@ -398,6 +408,11 @@ function Calculator() {
       ) {
         return;
       }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        pressRef.current(e.shiftKey ? 'Income' : 'Spend');
+        return;
+      }
       const key = rows
         .flat()
         .find((k) => k === e.key || labels[k] === e.key || (k === 'CLEAR' && e.key === 'Escape'));
@@ -420,141 +435,258 @@ function Calculator() {
 
   const preview = result.ok && result.hasOperator && !limited;
   const overview = (
-    <View style={{ width: body, flexGrow: wide ? 0 : 1, gap: 6 }}>
+    <View style={{ width: body, flexGrow: wide ? 0 : 1, gap: inDesktopShell ? 14 : 6 }}>
       <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} />
       <View
-        style={{
-          flex: wide ? 0 : 1,
-          minHeight: 76,
-          alignItems: 'flex-end',
-          justifyContent: 'flex-end',
-          paddingTop: 8,
-        }}
+        style={
+          inDesktopShell
+            ? {
+                backgroundColor: t.surface,
+                borderColor: t.border,
+                borderWidth: 1,
+                borderRadius: 20,
+                paddingHorizontal: 18,
+                paddingVertical: 14,
+                gap: 6,
+              }
+            : { flex: wide ? 0 : 1 }
+        }
       >
-        <ScrollView
-          ref={scroll}
-          horizontal
-          style={{ flexGrow: 0, maxWidth: body }}
-          showsHorizontalScrollIndicator={false}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+        <View
+          style={{
+            flex: wide || inDesktopShell ? 0 : 1,
+            minHeight: inDesktopShell ? 84 : 76,
+            alignItems: 'flex-end',
+            justifyContent: 'flex-end',
+            paddingTop: inDesktopShell ? 4 : 8,
+          }}
         >
-          <Text
-            testID="expression"
-            style={{
-              letterSpacing: -0.8,
-              fontSize: preview ? 26 : 42,
-              fontWeight: '600',
-              fontVariant: ['tabular-nums'],
-              color: t.textPrimary,
-            }}
-          >
-            {(expr || '0').split(/([+*/-])/).map((piece, i) => (
-              <Text key={i} style={{ color: i % 2 ? color : t.textPrimary }}>
-                {piece === '*' ? '×' : piece === '/' ? '÷' : piece === '-' ? '−' : piece}
-              </Text>
-            ))}
-          </Text>
-        </ScrollView>
-        {preview && (
-          <Text
-            testID="result"
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            style={{
-              fontSize: 34,
-              color: t.textPrimary,
-              fontWeight: '700',
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {formatMinor(result.minor, w.currencyCode, { hideZeroDecimals: true })}
-          </Text>
-        )}
-      </View>
-      <View
-        accessibilityLiveRegion="polite"
-        style={{
-          minHeight: receipt
-            ? 44
-            : message || limited || meta.category || meta.note || budgetPreview
-              ? 30
-              : 16,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: receipt ? 'flex-start' : 'space-between',
-          gap: 8,
-        }}
-      >
-        {receipt && !message && !limited ? (
-          <Animated.View
-            style={{
-              flex: 1,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              opacity: receiptAnim,
-              transform: [
-                {
-                  translateY: receiptAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [8, 0],
-                  }),
-                },
-              ],
-            }}
+          <ScrollView
+            ref={scroll}
+            horizontal
+            style={{ flexGrow: 0, maxWidth: inDesktopShell ? body - 36 : body }}
+            showsHorizontalScrollIndicator={false}
+            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
           >
             <Text
-              testID="receipt"
+              testID="expression"
+              style={{
+                letterSpacing: -0.8,
+                fontSize: preview ? 26 : 42,
+                fontWeight: '600',
+                fontVariant: ['tabular-nums'],
+                color: t.textPrimary,
+              }}
+            >
+              {(expr || '0').split(/([+*/-])/).map((piece, i) => (
+                <Text key={i} style={{ color: i % 2 ? color : t.textPrimary }}>
+                  {piece === '*' ? '×' : piece === '/' ? '÷' : piece === '-' ? '−' : piece}
+                </Text>
+              ))}
+            </Text>
+          </ScrollView>
+          {preview && (
+            <Text
+              testID="result"
               numberOfLines={1}
-              style={{ color: t.textPrimary, flex: 1, fontWeight: '600' }}
+              adjustsFontSizeToFit
+              style={{
+                fontSize: 34,
+                color: t.textPrimary,
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+              }}
             >
-              {receipt.label}
+              {formatMinor(result.minor, w.currencyCode, { hideZeroDecimals: true })}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
-              onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
+          )}
+        </View>
+        <View
+          accessibilityLiveRegion="polite"
+          style={{
+            minHeight: receipt
+              ? 44
+              : message || limited || meta.category || meta.note || budgetPreview
+                ? 30
+                : 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: receipt ? 'flex-start' : 'space-between',
+            gap: 8,
+          }}
+        >
+          {receipt && !message && !limited ? (
+            <Animated.View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                opacity: receiptAnim,
+                transform: [
+                  {
+                    translateY: receiptAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [8, 0],
+                    }),
+                  },
+                ],
+              }}
             >
-              <Text style={{ color, fontWeight: '700' }}>Edit</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
-              onPress={() => void undo()}
-            >
-              <Text style={{ color, fontWeight: '700' }}>Undo</Text>
-            </Pressable>
-          </Animated.View>
-        ) : (
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <Text numberOfLines={1} style={{ color: t.textSecondary, fontSize: 12.5, flexShrink: 1 }}>
-              {limited
-                ? 'Limit reached. Use backspace or AC.'
-                : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
-            </Text>
-            {budgetPreview && !message && (
               <Text
+                testID="receipt"
                 numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.85}
-                style={{
-                  color: budgetPreview.over ? t.expense : t.textSecondary,
-                  fontSize: 12.5,
-                  fontWeight: '600',
-                  fontVariant: ['tabular-nums'],
-                }}
+                style={{ color: t.textPrimary, flex: 1, fontWeight: '600' }}
               >
-                {budgetPreview.text}
+                {receipt.label}
               </Text>
-            )}
+              <Pressable
+                accessibilityRole="button"
+                style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
+                onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
+              >
+                <Text style={{ color, fontWeight: '700' }}>Edit</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
+                onPress={() => void undo()}
+              >
+                <Text style={{ color, fontWeight: '700' }}>Undo</Text>
+              </Pressable>
+            </Animated.View>
+          ) : (
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text numberOfLines={1} style={{ color: t.textSecondary, fontSize: 12.5, flexShrink: 1 }}>
+                {limited
+                  ? 'Limit reached. Use backspace or AC.'
+                  : message || (!result.ok && expr ? errors[result.error] : meta.category || meta.note || '')}
+              </Text>
+              {budgetPreview && !message && (
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  style={{
+                    color: budgetPreview.over ? t.expense : t.textSecondary,
+                    fontSize: 12.5,
+                    fontWeight: '600',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {budgetPreview.text}
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
+        {inDesktopShell ? (
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: t.border,
+              paddingTop: 10,
+              marginTop: 2,
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: t.textMuted, fontSize: 11.5, fontWeight: '500' }}>
+              Keyboard: 0–9 · + − × ÷ · Enter = Spend · Shift+Enter = Income
+            </Text>
           </View>
-        )}
+        ) : null}
       </View>
+
+      {inDesktopShell ? (
+        <View
+          style={{
+            backgroundColor: t.surface,
+            borderColor: t.border,
+            borderWidth: 1,
+            borderRadius: 20,
+            padding: 16,
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: t.textPrimary, fontSize: 13.5, fontWeight: '700' }}>
+              Recent Activity · {w.name}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => router.navigate('/history')}>
+              <Text style={{ color: t.accent, fontSize: 12.5, fontWeight: '700' }}>View all →</Text>
+            </Pressable>
+          </View>
+          {recentTxs.length === 0 ? (
+            <Text style={{ color: t.textMuted, fontSize: 12.5 }}>
+              No transactions yet. Type an amount and press Enter or Spend.
+            </Text>
+          ) : (
+            recentTxs.map((tx) => {
+              const isInc = tx.type === 'income';
+              const isTr = tx.type === 'transfer';
+              const amtColor = isTr ? t.textSecondary : isInc ? t.income : t.expense;
+              const prefix = isTr ? '⇄ ' : isInc ? '+' : '−';
+              const title = tx.category?.trim() && tx.category !== 'General' ? tx.category : tx.note?.trim() || (isTr ? 'Transfer' : isInc ? 'Income' : 'Uncategorized');
+              return (
+                <Pressable
+                  key={tx.id}
+                  accessibilityRole="button"
+                  onPress={() => router.navigate({ pathname: '/history', params: { editId: tx.id } })}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 6,
+                    borderTopWidth: 1,
+                    borderTopColor: t.border,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
+                    <Text numberOfLines={1} style={{ color: t.textPrimary, fontSize: 13, fontWeight: '600' }}>
+                      {title}
+                    </Text>
+                    <Text numberOfLines={1} style={{ color: t.textMuted, fontSize: 11.5 }}>
+                      {tx.effectiveDate ?? tx.occurredAt.slice(0, 10)}
+                      {tx.note && tx.note !== title ? ` · ${tx.note}` : ''}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: amtColor,
+                      fontSize: 13.5,
+                      fontWeight: '700',
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {mask ? '••••' : `${prefix}${formatMinor(tx.amountMinor, w.currencyCode, { hideZeroDecimals: true })}`}
+                  </Text>
+                </Pressable>
+              );
+            })
+          )}
+        </View>
+      ) : null}
     </View>
   );
 
   const keypad = (
-    <View style={{ width: pad, gap: gap + 1 }}>
+    <View
+      style={
+        inDesktopShell
+          ? {
+              width: pad + 36,
+              gap: gap + 4,
+              backgroundColor: t.surface,
+              borderColor: t.border,
+              borderWidth: 1,
+              borderRadius: 24,
+              padding: 18,
+            }
+          : { width: pad, gap: gap + 1 }
+      }
+    >
       {showQuickCategories !== false ? (
         <View
           style={{
@@ -650,44 +782,46 @@ function Calculator() {
           })()}
         </View>
       ) : null}
-      <View
-        style={{
-          flexDirection: 'row',
-          borderTopWidth: 1,
-          borderColor: t.border,
-          paddingTop: 4,
-          paddingBottom: 2,
-        }}
-      >
-        {nav.map(([name, icon, url]) => (
-          <Pressable
-            key={name}
-            testID={'nav-' + name}
-            accessibilityLabel={name}
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() =>
-              url === '/analytics'
-                ? router.navigate({ pathname: url, params: { section: 'insights' } })
-                : url
-                  ? router.navigate(url)
-                  : show('More')
-            }
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? t.keyBg : undefined,
-              borderRadius: 12,
-              flex: 1,
-              minHeight: 48,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 2,
-            })}
-          >
-            <Ionicons name={icon} size={21} color={t.textPrimary} />
-            <Text style={{ fontSize: 11, fontWeight: '600', color: t.textPrimary }}>{name}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {!inDesktopShell ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            borderTopWidth: 1,
+            borderColor: t.border,
+            paddingTop: 4,
+            paddingBottom: 2,
+          }}
+        >
+          {nav.map(([name, icon, url]) => (
+            <Pressable
+              key={name}
+              testID={'nav-' + name}
+              accessibilityLabel={name}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() =>
+                url === '/analytics'
+                  ? router.navigate({ pathname: url, params: { section: 'insights' } })
+                  : url
+                    ? router.navigate(url)
+                    : show('More')
+              }
+              style={({ pressed }) => ({
+                backgroundColor: pressed ? t.keyBg : undefined,
+                borderRadius: 12,
+                flex: 1,
+                minHeight: 48,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 2,
+              })}
+            >
+              <Ionicons name={icon} size={21} color={t.textPrimary} />
+              <Text style={{ fontSize: 11, fontWeight: '600', color: t.textPrimary }}>{name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {rows.map((row) => (
         <View key={row[0]} style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
           {row.map((key, i) => {
@@ -742,17 +876,20 @@ function Calculator() {
     </View>
   );
 
+  const canvasBg = inDesktopShell ? (t.isDark ? '#000000' : '#F3F5F8') : t.bg;
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: canvasBg }}>
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          paddingTop: 6,
-          paddingBottom: 10,
-          alignItems: 'center',
-          flexDirection: wide ? 'row' : 'column',
-          justifyContent: wide ? 'center' : 'flex-end',
-          gap: wide ? 32 : 4,
+          paddingTop: inDesktopShell ? 24 : 6,
+          paddingBottom: inDesktopShell ? 24 : 10,
+          paddingHorizontal: inDesktopShell ? 24 : 0,
+          alignItems: inDesktopShell ? 'flex-start' : 'center',
+          flexDirection: wide || inDesktopShell ? 'row' : 'column',
+          justifyContent: wide || inDesktopShell ? 'center' : 'flex-end',
+          gap: inDesktopShell ? 24 : wide ? 32 : 4,
         }}
       >
         {overview}

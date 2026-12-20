@@ -68,10 +68,10 @@ export default function PrivacyScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4, maxWidth: 780, width: '100%', alignSelf: 'center' },
   backBtn: { width: 44, height: 44, justifyContent: 'center' },
   heading: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
-  content: { padding: 16, gap: 12, paddingBottom: 40 },
+  content: { padding: 16, gap: 12, paddingBottom: 40, maxWidth: 780, width: '100%', alignSelf: 'center' },
   meta: { fontSize: 13, fontWeight: '600', marginBottom: 4 },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 6 },
   title: { fontSize: 15, fontWeight: '700' },

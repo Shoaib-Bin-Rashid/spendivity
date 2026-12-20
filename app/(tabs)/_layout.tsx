@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { DesktopShell } from '@/components/DesktopShell';
 import { OnboardingSetup } from '@/components/OnboardingSetup';
 import { useSpendly } from '@/store/SpendlyContext';
 import { MOTION, useReducedMotion } from '@/theme/motion';
@@ -31,25 +32,27 @@ export default function TabsLayout() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: theme.bg },
-        animation: reducedMotion ? 'none' : 'slide_from_right',
-        animationDuration: MOTION.screenTransitionMs,
-        gestureEnabled: true,
-      }}
-    >
-      <Stack.Screen
-        name="index"
-        options={{
-          title: 'Calculator',
-          animation: 'none',
+    <DesktopShell>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.bg },
+          animation: reducedMotion ? 'none' : 'slide_from_right',
+          animationDuration: MOTION.screenTransitionMs,
+          gestureEnabled: true,
         }}
-      />
-      <Stack.Screen name="history" options={{ title: 'History' }} />
-      <Stack.Screen name="wallets" options={{ title: 'Wallets' }} />
-      <Stack.Screen name="analytics" options={{ title: 'Insights' }} />
-    </Stack>
+      >
+        <Stack.Screen
+          name="index"
+          options={{
+            title: 'Calculator',
+            animation: 'none',
+          }}
+        />
+        <Stack.Screen name="history" options={{ title: 'History' }} />
+        <Stack.Screen name="wallets" options={{ title: 'Wallets' }} />
+        <Stack.Screen name="analytics" options={{ title: 'Insights' }} />
+      </Stack>
+    </DesktopShell>
   );
 }

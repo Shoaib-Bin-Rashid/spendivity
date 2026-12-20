@@ -1,3 +1,4 @@
+import {useDesktopShell} from '@/components/DesktopShell';
 import {EmailActions} from '@/components/EmailActions';
 import {GlobalDashboard} from '@/components/GlobalDashboard';
 import {readPlans,restoreKey} from '@/domain/restore';
@@ -76,6 +77,7 @@ const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; label: string }> = [
 
 export default function AnalyticsScreen() {
   const theme = useSpendlyTheme();
+  const inDesktopShell = useDesktopShell();
   const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
   const { preference, setPreference } = useThemePreference();
   const {
@@ -537,18 +539,27 @@ export default function AnalyticsScreen() {
     }
   };
 
+  const pageBg = inDesktopShell ? (theme.isDark ? '#000000' : '#F3F5F8') : theme.bg;
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.container}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.container,
+          inDesktopShell && { maxWidth: 920, width: '100%', alignSelf: 'center', paddingHorizontal: 28, paddingTop: 22 },
+        ]}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to calculator"
-            onPress={() => router.navigate('/')}
-            style={{ width: 48, height: 48, justifyContent: 'center' }}
-          >
-            <Ionicons name="arrow-back" size={24} color={theme.textPrimary} />
-          </Pressable>
+          {!inDesktopShell ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to calculator"
+              onPress={() => router.navigate('/')}
+              style={{ width: 48, height: 48, justifyContent: 'center' }}
+            >
+              <Ionicons name="arrow-back" size={24} color={theme.textPrimary} />
+            </Pressable>
+          ) : null}
           <Text style={[styles.heading, { color: theme.textPrimary, flex: 1 }]}>
             {sectionTitle ||
               (insightsView === 'dashboard'
