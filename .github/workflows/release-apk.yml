@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout Spendly
         uses: actions/checkout@v4
@@ -43,20 +43,24 @@ jobs:
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Configure release signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "No release keystore secret provided; using default signing config."
+            exit 0
+          fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/spendly-release.keystore
-          cat >> android/gradle.properties <<EOF
-          MYAPP_UPLOAD_STORE_FILE=spendly-release.keystore
-          MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}
-          MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}
-          MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}
-          EOF
+          {
+            echo ""
+            echo "MYAPP_UPLOAD_STORE_FILE=spendly-release.keystore"
+            echo "MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}"
+            echo "MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
+            echo "MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
+          } >> android/gradle.properties
           node -e '
             const fs = require("fs");
             const p = "android/app/build.gradle";
@@ -64,7 +68,7 @@ jobs:
             if (!s.includes("spendlyRelease")) {
               s = s.replace(
                 "signingConfigs {",
-                `signingConfigs {\n        spendlyRelease {\n            storeFile file(MYAPP_UPLOAD_STORE_FILE)\n            storePassword MYAPP_UPLOAD_STORE_PASSWORD\n            keyAlias MYAPP_UPLOAD_KEY_ALIAS\n            keyPassword MYAPP_UPLOAD_KEY_PASSWORD\n        }`
+                "signingConfigs {\n        spendlyRelease {\n            storeFile file(MYAPP_UPLOAD_STORE_FILE)\n            storePassword MYAPP_UPLOAD_STORE_PASSWORD\n            keyAlias MYAPP_UPLOAD_KEY_ALIAS\n            keyPassword MYAPP_UPLOAD_KEY_PASSWORD\n        }"
               );
               s = s.replace(
                 /release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.debug/,
@@ -101,15 +105,29 @@ jobs:
           path: dist/Spendly-Android-v1.0.0.apk
           retention-days: 30
 
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "title=Spendly $TAG" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest-apk" >> "$GITHUB_OUTPUT"
+            echo "title=Spendly Android APK (Latest)" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish / Update GitHub Release with latest APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest-apk' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Spendly {0}', github.ref_name) || 'Spendly Android APK (Latest)' }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
           body: |
             Automated signed Android Release APK built directly from Spendly source.
             - Offline-first SQLite + live Supabase Cloud Sync (Google & Email)
             - PIN Lock OFF by default (enable anytime in Settings -> Security)
             - Verified with TypeScript strict check + 129 unit tests
           files: dist/Spendly-Android-v1.0.0.apk
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
