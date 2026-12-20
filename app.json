@@ -2,7 +2,7 @@
   "expo": {
     "name": "Spendly",
     "slug": "spendly",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "spendly",
@@ -51,7 +51,8 @@
           "faceIDPermission": "Allow Spendly to unlock your ledger using Face ID or fingerprint."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withSpendlyWidget"
     ],
     "experiments": {
       "typedRoutes": true

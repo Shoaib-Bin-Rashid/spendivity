@@ -1,4 +1,5 @@
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
+import { syncHomeWidget } from '@/data/widgetBridge';
 import { dayInZone, localDay } from '@/domain/calendar';
 import { isReserved } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
@@ -118,6 +119,63 @@ export const WalletRail = React.memo(function WalletRail({
   const globalShowLeft = showSpentToday !== false;
   const globalShowRight = showAvgBudget !== false;
   const globalShowDate = showEndDate !== false;
+
+  useEffect(() => {
+    const w = wallets[selected];
+    const entry = walletStats[selected];
+    if (!w || !entry) return;
+    const { metrics: m, monthExpenseMinor, monthIncomeMinor } = entry;
+    const fmt = (n: number) =>
+      mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
+    const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
+    const badgeText = cfg.hasBudgetEnd
+      ? m.isPeriodEnded
+        ? 'Ended'
+        : `${m.remainingDays}d left`
+      : cfg.accountNumber.trim()
+        ? formatCompactAccount(cfg.accountNumber)
+        : WALLET_KIND_LABELS[w.kind];
+    const leftLabel =
+      cfg.leftStat === 'spent_month'
+        ? 'SPENT MONTH'
+        : bn
+          ? 'AJKER KHOROCH'
+          : 'SPENT TODAY';
+    const leftValue =
+      cfg.leftStat === 'none'
+        ? '—'
+        : cfg.leftStat === 'spent_month'
+          ? fmt(monthExpenseMinor)
+          : fmt(m.todayExpenseMinor);
+    const rightLabel =
+      cfg.rightStat === 'month_income'
+        ? 'MONTH INCOME'
+        : m.balanceMinor < 0
+          ? 'SHORTFALL'
+          : m.isPeriodEnded
+            ? 'BUDGET'
+            : 'DAILY BUDGET';
+    const rightValue =
+      cfg.rightStat === 'none' || (cfg.rightStat === 'daily_budget' && !cfg.hasBudgetEnd)
+        ? '—'
+        : cfg.rightStat === 'month_income'
+          ? fmt(monthIncomeMinor)
+          : m.balanceMinor < 0
+            ? fmt(-m.balanceMinor)
+            : m.isPeriodEnded
+              ? 'Renew'
+              : fmt(m.avgDailyBudgetLeftMinor);
+
+    syncHomeWidget({
+      walletName: w.name,
+      balanceText: fmt(m.balanceMinor),
+      badgeText,
+      leftLabel,
+      leftValue,
+      rightLabel,
+      rightValue,
+    });
+  }, [wallets, selected, walletStats, mask, walletConfigs, bn]);
 
   return (
     <View>
