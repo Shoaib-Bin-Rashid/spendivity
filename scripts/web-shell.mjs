@@ -1,19 +1,28 @@
-import {readFileSync,writeFileSync,readdirSync} from 'node:fs';
+import {copyFileSync,existsSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 
 const out='dist/web';
 const html=join(out,'index.html');
 const markup=readFileSync(html,'utf8');
-const icon='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="30" fill="#153827"/><g stroke="#A4F2BF" stroke-width="8" fill="none" stroke-linejoin="round"><path d="M22 44L88 24V44"/><rect x="22" y="44" width="84" height="56" rx="9"/></g><circle cx="86" cy="72" r="7" fill="#FF947F"/></svg>';
+for(const asset of ['privacy.html','delete-account.html','icon-192.png','icon-512.png','apple-touch-icon.png']){
+ const src=join('public',asset);
+ if(existsSync(src))copyFileSync(src,join(out,asset));
+}
+const icon='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="30" fill="#059669"/><g stroke="#FFFFFF" stroke-width="8" fill="none" stroke-linejoin="round"><path d="M22 44L88 24V44"/><rect x="22" y="44" width="84" height="56" rx="9"/></g><circle cx="86" cy="72" r="7" fill="#A7F3D0"/></svg>';
 writeFileSync(join(out,'wallet.svg'),icon);
 writeFileSync(join(out,'manifest.webmanifest'),JSON.stringify({
- name:'Spendly',short_name:'Spendly',start_url:'/',display:'standalone',
- background_color:'#ffffff',theme_color:'#153827',
- icons:[{src:'/wallet.svg',sizes:'any',type:'image/svg+xml'}]
+ name:'Spendly',short_name:'Spendly',description:'Fast calculator-first personal money manager',
+ start_url:'/',display:'standalone',
+ background_color:'#ffffff',theme_color:'#059669',
+ icons:[
+  {src:'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},
+  {src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'},
+  {src:'/wallet.svg',sizes:'any',type:'image/svg+xml'}
+ ]
 }));
-if(!markup.includes('/sw.js'))writeFileSync(html,markup.replace('</head>','<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/wallet.svg"></head>').replace('</body>',`<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>console.warn('Offline shell unavailable'))</script></body>`));
-const files=readdirSync(out,{recursive:true}).filter(f=>/^(index\.html|manifest\.webmanifest|wallet\.svg|(?:_expo|assets)\/.+\.(?:js|ttf|png|woff2))$/.test(f)).sort();
+if(!markup.includes('/sw.js'))writeFileSync(html,markup.replace('</head>','<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#059669"></head>').replace('</body>',`<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>console.warn('Offline shell unavailable'))</script></body>`));
+const files=readdirSync(out,{recursive:true}).filter(f=>/^(index\.html|privacy\.html|delete-account\.html|manifest\.webmanifest|wallet\.svg|icon-(?:192|512)\.png|apple-touch-icon\.png|(?:_expo|assets)\/.+\.(?:js|ttf|png|woff2))$/.test(f)).sort();
 const hash=createHash('sha256');
 for(const file of files)hash.update(file).update(readFileSync(join(out,file)));
 const name='spendly-shell-'+hash.digest('hex').slice(0,16);

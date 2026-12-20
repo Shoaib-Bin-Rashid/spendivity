@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spendly — Delete Account &amp; Data</title>
+  <meta name="description" content="How to permanently delete your Spendly account and cloud data." />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f7f8fa;
+      --border: #dde3ec;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --danger: #e11d48;
+      --danger-soft: rgba(225, 29, 72, 0.1);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --surface: #16171a;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #f5f7fa;
+        --muted: rgba(235, 235, 245, 0.68);
+        --accent: #10b981;
+        --danger: #ff6b6b;
+        --danger-soft: rgba(255, 107, 107, 0.14);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 20px 72px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 32px; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .meta { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    h2 { font-size: 18px; margin: 0 0 8px; }
+    p, li { color: var(--muted); font-size: 15px; }
+    ol, ul { margin: 8px 0 0; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="badge">Data &amp; Account Deletion</span>
+    <h1>Delete Your Spendly Account</h1>
+    <p class="meta">App: Spendly (com.shoaib.spendly)</p>
+
+    <section>
+      <h2>Option 1: Instant Self-Service Deletion in the App (Recommended)</h2>
+      <ol>
+        <li>Open <strong>Spendly</strong> and sign in to your account.</li>
+        <li>Open <strong>Menu → Account and sync</strong>.</li>
+        <li>Optional: export a backup first via <strong>Menu → Export data</strong>.</li>
+        <li>Scroll to the bottom and tap <strong>Delete account</strong>, then confirm.</li>
+      </ol>
+      <p>Deletion executes immediately and permanently removes your authentication account and cloud ledger.</p>
+    </section>
+
+    <section>
+      <h2>What Data Is Deleted Immediately</h2>
+      <ul>
+        <li>Your Supabase authentication account and email identifier</li>
+        <li>All synced wallets, transactions, transfers, and categories</li>
+        <li>All synced savings goals, recurring rules, templates, and lend/borrow records</li>
+        <li>All cached local records for that signed-in account on the active device</li>
+      </ul>
+      <p><strong>Retention period:</strong> Zero days after confirmation. No backup copy of deleted accounts is retained by Spendly.</p>
+    </section>
+
+    <section>
+      <h2>Option 2: Request Deletion by Email</h2>
+      <p>
+        If you no longer have access to the app, email
+        <a href="mailto:shoaibbinrashid11@gmail.com?subject=Spendly%20Account%20Deletion%20Request">shoaibbinrashid11@gmail.com</a>
+        from the email address registered with Spendly with the subject <em>"Spendly Account Deletion Request"</em>.
+        Your account and all associated cloud data will be permanently erased within 7 days.
+      </p>
+    </section>
+
+    <footer>
+      <a href="/">← Back to Spendly</a> · <a href="/privacy.html">Privacy Policy</a>
+    </footer>
+  </main>
+</body>
+</html>

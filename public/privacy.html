@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spendly — Privacy Policy</title>
+  <meta name="description" content="Privacy Policy for Spendly personal money manager." />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f7f8fa;
+      --border: #dde3ec;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --accent-soft: #e1f8e9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --surface: #16171a;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #f5f7fa;
+        --muted: rgba(235, 235, 245, 0.68);
+        --accent: #10b981;
+        --accent-soft: rgba(16, 185, 129, 0.14);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 40px 20px 72px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 32px; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .meta { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    h2 { font-size: 18px; margin: 0 0 8px; }
+    p, li { color: var(--muted); font-size: 15px; }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 28px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="badge">Spendly</span>
+    <h1>Privacy Policy</h1>
+    <p class="meta">Effective date: December 20, 2026 · App package: com.shoaib.spendly</p>
+
+    <section>
+      <h2>1. Our Privacy Promise</h2>
+      <p>
+        Spendly is a personal money manager built to work offline-first with zero ads, zero ad trackers,
+        and zero data selling. Your financial records belong solely to you.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Data Stored on Your Device</h2>
+      <p>
+        In Guest Mode, all wallets, transactions, categories, budgets, recurring rules, goals, and
+        lend/borrow entries stay exclusively on your device in local SQLite storage and are never sent to any server.
+      </p>
+    </section>
+
+    <section>
+      <h2>3. Optional Cloud Sync &amp; Account Data</h2>
+      <p>If you choose to sign in (via Email/Password or Google Sign-In) to sync across your devices, Spendly stores:</p>
+      <ul>
+        <li><strong>Account identifier:</strong> your email address and authentication user ID via Supabase Auth.</li>
+        <li><strong>Synced ledger records:</strong> the wallets, transactions, categories, goals, recurring items, and lend/borrow records you create in Spendly.</li>
+      </ul>
+      <p>
+        All cloud traffic is encrypted in transit (HTTPS/TLS). Database access is strictly isolated per user
+        with PostgreSQL Row Level Security (RLS), so no other user can view or modify your records.
+      </p>
+    </section>
+
+    <section>
+      <h2>4. Device Permissions &amp; Biometrics</h2>
+      <ul>
+        <li><strong>PIN &amp; Biometric Unlock:</strong> Fingerprint or Face ID verification is handled exclusively by your device operating system (Android Keystore / BiometricPrompt or Apple LocalAuthentication). Spendly never accesses, stores, or transmits biometric data.</li>
+        <li><strong>Export &amp; Backup:</strong> CSV and JSON exports are generated locally on your device and shared only when you explicitly tap Export.</li>
+        <li><strong>What we do NOT collect:</strong> Spendly does not read your SMS messages, contacts, call logs, precise GPS location, or photos, and contains zero advertising SDKs.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Data Export &amp; Permanent Account Deletion</h2>
+      <p>
+        You can export your complete ledger at any time from <strong>Menu → Export data</strong>.
+        You can permanently delete your cloud account and every synced financial record directly inside the app via
+        <strong>Menu → Account and sync → Delete account</strong>.
+        Full instructions are also published at <a href="/delete-account.html">Account Deletion</a>.
+      </p>
+    </section>
+
+    <section>
+      <h2>6. Children's Privacy</h2>
+      <p>Spendly is not directed to children under 13 and we do not knowingly collect personal data from children under 13.</p>
+    </section>
+
+    <section>
+      <h2>7. Contact</h2>
+      <p>
+        Questions about privacy or data deletion? Contact the developer at
+        <a href="mailto:shoaibbinrashid11@gmail.com">shoaibbinrashid11@gmail.com</a>.
+      </p>
+    </section>
+
+    <footer>
+      <a href="/">← Back to Spendly</a> · <a href="/delete-account.html">Delete Account Instructions</a>
+    </footer>
+  </main>
+</body>
+</html>

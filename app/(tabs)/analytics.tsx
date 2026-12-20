@@ -1155,6 +1155,22 @@ export default function AnalyticsScreen() {
                 </Text>
                 <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
               </Pressable>
+              <Pressable
+                onPress={() => router.push('/privacy')}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: 10,
+                  borderBottomWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                  Privacy Policy
+                </Text>
+                <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
+              </Pressable>
               <View
                 style={{
                   flexDirection: 'row',
