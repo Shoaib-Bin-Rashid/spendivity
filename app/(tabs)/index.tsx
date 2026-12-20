@@ -210,11 +210,19 @@ function Calculator() {
   const params = useLocalSearchParams<{ repeatId?: string }>();
   const path = usePathname();
   const navigation = useNavigation();
+  const [isFocused, setIsFocused] = useState(true);
   useEffect(() => {
-    const unsub = navigation?.addListener?.('blur', () => {
+    const unsubFocus = navigation?.addListener?.('focus', () => {
+      setIsFocused(true);
+    });
+    const unsubBlur = navigation?.addListener?.('blur', () => {
+      setIsFocused(false);
       show(null);
     });
-    return typeof unsub === 'function' ? unsub : undefined;
+    return () => {
+      if (typeof unsubFocus === 'function') unsubFocus();
+      if (typeof unsubBlur === 'function') unsubBlur();
+    };
   }, [navigation]);
   const result = evaluatePost(expr);
   const color = t.isDark ? '#A4F2BF' : '#08774A';
@@ -396,7 +404,7 @@ function Calculator() {
   pressRef.current = press;
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || path !== '/' || sheet) return;
+    if (Platform.OS !== 'web' || path !== '/' || !isFocused || sheet) return;
     function handle(e: KeyboardEvent) {
       if (
         e.ctrlKey ||
@@ -410,6 +418,7 @@ function Calculator() {
       }
       if (e.key === 'Enter') {
         e.preventDefault();
+        if (e.target instanceof HTMLElement) e.target.blur();
         pressRef.current(e.shiftKey ? 'Income' : 'Spend');
         return;
       }
@@ -423,7 +432,7 @@ function Calculator() {
     }
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [path, sheet]);
+  }, [path, isFocused, sheet]);
 
   if (!w) {
     return (
@@ -712,10 +721,11 @@ function Calculator() {
                   edit({ ...meta, category: active ? '' : cat });
                 }}
                 style={{
-                  flex: 1,
+                  flexGrow: 1,
+                  flexShrink: 0,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingHorizontal: 4,
+                  paddingHorizontal: inDesktopShell ? 10 : 6,
                   paddingVertical: 8,
                   borderRadius: 999,
                   backgroundColor: active ? t.accent : t.keyBg,
@@ -754,10 +764,11 @@ function Calculator() {
                   show('Details');
                 }}
                 style={{
-                  flex: 1,
+                  flexGrow: 1,
+                  flexShrink: 0,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingHorizontal: 4,
+                  paddingHorizontal: inDesktopShell ? 10 : 6,
                   paddingVertical: 8,
                   borderRadius: 999,
                   backgroundColor: customSelected ? t.accent : t.keyBg,

@@ -108,10 +108,11 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   };
 
   const navigateItem = (item: NavItem) => {
+    if (isActive(item)) return;
     if (item.pathname === '/analytics') {
-      router.navigate({ pathname: '/analytics', params: { section: item.section ?? 'insights' } });
+      router.replace({ pathname: '/analytics', params: { section: item.section ?? 'insights' } });
     } else {
-      router.navigate(item.pathname);
+      router.replace(item.pathname);
     }
   };
 
@@ -205,7 +206,9 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           {/* Brand Header */}
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.navigate('/')}
+            onPress={() => {
+              if (pathname !== '/' && pathname !== '/index') router.replace('/');
+            }}
             style={styles.brandRow}
           >
             <View style={[styles.brandBadge, { backgroundColor: '#059669' }]}>
@@ -240,7 +243,11 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           <View style={[styles.footer, { borderTopColor: theme.border }]}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.navigate({ pathname: '/analytics', params: { section: 'account' } })}
+              onPress={() => {
+                if (!(pathname === '/analytics' && currentSection === 'account')) {
+                  router.replace({ pathname: '/analytics', params: { section: 'account' } });
+                }
+              }}
               style={(state) => {
                 const hovered = (state as { hovered?: boolean }).hovered;
                 const active = pathname === '/analytics' && currentSection === 'account';
@@ -276,7 +283,11 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
             <View style={styles.footerActions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.navigate({ pathname: '/analytics', params: { section: 'settings' } })}
+                onPress={() => {
+                  if (!(pathname === '/analytics' && currentSection === 'settings')) {
+                    router.replace({ pathname: '/analytics', params: { section: 'settings' } });
+                  }
+                }}
                 style={(state) => {
                   const hovered = (state as { hovered?: boolean }).hovered;
                   const active = pathname === '/analytics' && currentSection === 'settings';
