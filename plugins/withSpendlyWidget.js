@@ -61,7 +61,7 @@ const WIDGET_CTA_XML = `<?xml version="1.0" encoding="utf-8"?>
 const WIDGET_COLORS_LIGHT_XML = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="spendly_widget_name">Spendly Balance</string>
-    <string name="spendly_widget_desc">View your active wallet balance, today\'s spend, and daily budget at a glance.</string>
+    <string name="spendly_widget_desc">View your active wallet balance, daily spend, and budget at a glance.</string>
     <color name="spendly_widget_ink">#0B291E</color>
     <color name="spendly_widget_subink">#35604E</color>
     <color name="spendly_widget_divider">#1F0B291E</color>
