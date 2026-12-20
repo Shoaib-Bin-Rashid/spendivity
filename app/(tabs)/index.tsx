@@ -189,13 +189,16 @@ function Calculator() {
   } = useSpendly();
   const { width, height } = useWindowDimensions();
   const inset = useSafeAreaInsets();
+  const [measured, setMeasured] = useState<{ w: number; h: number } | null>(null);
   const inDesktopShell = useDesktopShell();
-  const contentWidth = inDesktopShell ? Math.max(640, width - 248 - 48) : width - inset.left - inset.right;
+  const rawW = measured && measured.w > 0 ? measured.w : width - inset.left - inset.right;
+  const rawH = measured && measured.h > 0 ? measured.h : height - inset.top - inset.bottom;
+  const contentWidth = inDesktopShell ? Math.max(640, width - 248 - 48) : rawW;
   const { body, pad, wide, gap, size } = homeLayout(
     contentWidth,
-    height - inset.top - inset.bottom,
+    inDesktopShell ? height - inset.top - inset.bottom : rawH,
     wallets.length > 1,
-    showQuickCategories !== false ? 26 : 4
+    showQuickCategories !== false ? 34 : 0
   );
   const recentTxs = useMemo(() => {
     if (!inDesktopShell || !w) return [];
@@ -473,7 +476,14 @@ function Calculator() {
 
   const preview = result.ok && result.hasOperator && !limited;
   const overview = (
-    <View style={{ width: body, flexGrow: wide ? 0 : 1, gap: inDesktopShell ? 14 : 6 }}>
+    <View
+      style={{
+        width: body,
+        flexGrow: 0,
+        justifyContent: 'flex-start',
+        gap: inDesktopShell ? 14 : 6,
+      }}
+    >
       <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} />
       <View
         style={
@@ -487,16 +497,16 @@ function Calculator() {
                 paddingVertical: 14,
                 gap: 6,
               }
-            : { flex: wide ? 0 : 1 }
+            : { flexShrink: 0 }
         }
       >
         <View
           style={{
-            flex: wide || inDesktopShell ? 0 : 1,
-            minHeight: inDesktopShell ? 84 : 76,
+            height: inDesktopShell ? undefined : 72,
+            minHeight: inDesktopShell ? 84 : 72,
             alignItems: 'flex-end',
             justifyContent: 'flex-end',
-            paddingTop: inDesktopShell ? 4 : 8,
+            paddingTop: inDesktopShell ? 4 : 0,
           }}
         >
           <ScrollView
@@ -510,7 +520,7 @@ function Calculator() {
               testID="expression"
               style={{
                 letterSpacing: -0.8,
-                fontSize: preview ? 26 : 42,
+                fontSize: preview ? 23 : 38,
                 fontWeight: '600',
                 fontVariant: ['tabular-nums'],
                 color: t.textPrimary,
@@ -529,7 +539,7 @@ function Calculator() {
               numberOfLines={1}
               adjustsFontSizeToFit
               style={{
-                fontSize: 34,
+                fontSize: 28,
                 color: t.textPrimary,
                 fontWeight: '700',
                 fontVariant: ['tabular-nums'],
@@ -542,11 +552,8 @@ function Calculator() {
         <View
           accessibilityLiveRegion="polite"
           style={{
-            minHeight: receipt
-              ? 44
-              : message || limited || meta.category || meta.note || budgetPreview
-                ? 30
-                : 16,
+            height: inDesktopShell ? undefined : 30,
+            minHeight: inDesktopShell ? 30 : 30,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: receipt ? 'flex-start' : 'space-between',
@@ -580,14 +587,14 @@ function Calculator() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
+                style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 32, justifyContent: 'center' }}
                 onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
               >
                 <Text style={{ color, fontWeight: '700' }}>Edit</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                style={{ padding: 12, minHeight: 46, justifyContent: 'center' }}
+                style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 32, justifyContent: 'center' }}
                 onPress={() => void undo()}
               >
                 <Text style={{ color, fontWeight: '700' }}>Undo</Text>
@@ -723,7 +730,7 @@ function Calculator() {
               borderRadius: 24,
               padding: 18,
             }
-          : { width: pad, gap: gap + 1 }
+          : { width: pad, gap }
       }
     >
       {showQuickCategories !== false ? (
@@ -756,7 +763,7 @@ function Calculator() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   paddingHorizontal: inDesktopShell ? 8 : 5,
-                  paddingVertical: 8,
+                  paddingVertical: inDesktopShell ? 8 : 6,
                   borderRadius: 999,
                   backgroundColor: active ? t.accent : t.keyBg,
                   borderWidth: 1,
@@ -799,7 +806,7 @@ function Calculator() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   paddingHorizontal: inDesktopShell ? 8 : 5,
-                  paddingVertical: 8,
+                  paddingVertical: inDesktopShell ? 8 : 6,
                   borderRadius: 999,
                   backgroundColor: customSelected ? t.accent : t.keyBg,
                   borderWidth: 1,
@@ -851,7 +858,7 @@ function Calculator() {
                 backgroundColor: pressed ? t.keyBg : undefined,
                 borderRadius: 12,
                 flex: 1,
-                minHeight: 48,
+                minHeight: 44,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 2,
@@ -918,24 +925,55 @@ function Calculator() {
   );
 
   const canvasBg = inDesktopShell ? (t.isDark ? '#000000' : '#F3F5F8') : t.bg;
+  const allowPortraitScroll = !wide && !inDesktopShell && rawH < 600;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: canvasBg }}>
-      <ScrollView
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingTop: inDesktopShell ? 24 : 6,
-          paddingBottom: inDesktopShell ? 24 : 10,
-          paddingHorizontal: inDesktopShell ? 24 : 0,
-          alignItems: inDesktopShell ? 'flex-start' : 'center',
-          flexDirection: wide || inDesktopShell ? 'row' : 'column',
-          justifyContent: wide || inDesktopShell ? 'center' : 'flex-end',
-          gap: inDesktopShell ? 24 : wide ? 32 : 4,
+      <View
+        style={{ flex: 1 }}
+        onLayout={(e) => {
+          const { width: lw, height: lh } = e.nativeEvent.layout;
+          if (lw > 0 && lh > 0) {
+            setMeasured((prev) =>
+              prev && Math.abs(prev.w - lw) < 2 && Math.abs(prev.h - lh) < 2
+                ? prev
+                : { w: lw, h: lh }
+            );
+          }
         }}
       >
-        {overview}
-        {keypad}
-      </ScrollView>
+        {wide || inDesktopShell || allowPortraitScroll ? (
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingTop: inDesktopShell ? 24 : 6,
+              paddingBottom: inDesktopShell ? 24 : 8,
+              paddingHorizontal: inDesktopShell ? 24 : 0,
+              alignItems: inDesktopShell ? 'flex-start' : 'center',
+              flexDirection: wide || inDesktopShell ? 'row' : 'column',
+              justifyContent: wide || inDesktopShell ? 'center' : 'space-between',
+              gap: inDesktopShell ? 24 : wide ? 32 : 4,
+            }}
+          >
+            {overview}
+            {keypad}
+          </ScrollView>
+        ) : (
+          <View
+            style={{
+              flex: 1,
+              paddingTop: 4,
+              paddingBottom: 12,
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+              gap: 4,
+            }}
+          >
+            {overview}
+            {keypad}
+          </View>
+        )}
+      </View>
       {sheet && (
         <HomeSheet
           amount={result.ok ? result.minor : 0}
