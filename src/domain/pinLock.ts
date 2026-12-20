@@ -1,4 +1,12 @@
 export const PIN_LENGTH = 4;
+
+let pinLockActiveFlag = false;
+export function setPinLockActive(active: boolean): void {
+  pinLockActiveFlag = active;
+}
+export function isPinLockActive(): boolean {
+  return pinLockActiveFlag;
+}
 export const MAX_FREE_ATTEMPTS = 5;
 
 const PIN_RE = /^\d{4}$/;

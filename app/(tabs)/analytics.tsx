@@ -1,6 +1,9 @@
+import {CategoryEditor} from '@/components/CategoryEditor';
 import {useDesktopShell} from '@/components/DesktopShell';
+import {useDraft} from '@/components/DraftMemory';
 import {EmailActions} from '@/components/EmailActions';
 import {GlobalDashboard} from '@/components/GlobalDashboard';
+import {MoneyTools} from '@/components/MoneyTools';
 import {readPlans,restoreKey} from '@/domain/restore';
 import {usePreferences} from '@/components/Preferences';
 import {PreferencesForm} from '@/components/Preferences';
@@ -100,6 +103,7 @@ export default function AnalyticsScreen() {
   } = useSpendly();
 
   const { section } = useLocalSearchParams<{ section?: string }>();
+  const { write: writeDraft, edit: editDraft, setLimited: setDraftLimited, draft: draftRef } = useDraft();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [insightsView, setInsightsView] = useState<'dashboard' | 'wallet'>(
     section === 'dashboard' ? 'dashboard' : 'wallet'
@@ -109,6 +113,16 @@ export default function AnalyticsScreen() {
     if (section === 'dashboard') setInsightsView('dashboard');
     else if (section === 'insights') setInsightsView('wallet');
   }, [section]);
+  const moneyToolSection: 'Goals' | 'Templates' | 'Recurring payments' | 'Lend & Borrow' | null =
+    section === 'loans'
+      ? 'Lend & Borrow'
+      : section === 'goals'
+        ? 'Goals'
+        : section === 'recurring'
+          ? 'Recurring payments'
+          : section === 'templates'
+            ? 'Templates'
+            : null;
   const sectionTitle =
     section === 'account'
       ? 'Account & sync'
@@ -116,7 +130,9 @@ export default function AnalyticsScreen() {
         ? 'Export data'
         : section === 'settings'
           ? 'Settings'
-          : '';
+          : section === 'categories'
+            ? 'Categories'
+            : moneyToolSection ?? '';
   const [range, setRange] = useState<AnalyticsRange | 'custom'>('30d');
   const [start, setStart] = useState(addDaysToIsoDate(todayIso, -29));
   const [end, setEnd] = useState(todayIso);
@@ -613,6 +629,26 @@ export default function AnalyticsScreen() {
           </View>
         )}
         {!sectionTitle && insightsView === 'dashboard' && <GlobalDashboard />}
+        {section === 'categories' && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <CategoryEditor />
+          </View>
+        )}
+        {moneyToolSection && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <MoneyTools
+              section={moneyToolSection}
+              onClose={() => router.replace('/')}
+              onLoad={(expression) => {
+                writeDraft(expression);
+                editDraft({ walletId: activeWallet?.id ?? '', note: '', category: '' });
+                draftRef.current.reset();
+                setDraftLimited(false);
+                router.replace('/');
+              }}
+            />
+          </View>
+        )}
         {!sectionTitle && insightsView === 'wallet' && (
           <>
             {/* Time-Range Selector */}

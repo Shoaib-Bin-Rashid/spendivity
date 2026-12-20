@@ -3,7 +3,7 @@ set -euo pipefail
 root="$PWD"
 dir=$(mktemp -d "${TMPDIR:-/tmp}/spendly-preview.XXXXXXXX")
 trap 'rm -rf -- "$dir"' EXIT
-cp -R app src package*.json app.json app.config.js tsconfig.json "$dir/"
+cp -R app src assets package*.json app.json app.config.js tsconfig.json "$dir/"
 ln -s "$root/node_modules" "$dir/node_modules"
 cd "$dir"
 variant=preview

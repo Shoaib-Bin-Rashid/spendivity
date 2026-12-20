@@ -5,10 +5,12 @@ import { HomeSheet, type Details } from '@/components/HomeSheet';
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
 import { WalletRail } from '@/components/WalletRail';
 import { evaluatePost } from '@/domain/calculator';
+import { localDay } from '@/domain/calendar';
 import { splitCategory } from '@/domain/categories';
 import { isReserved } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
 import { formatMinor } from '@/domain/money';
+import { isPinLockActive } from '@/domain/pinLock';
 import { useSpendly } from '@/store/SpendlyContext';
 import { homeLayout } from '@/theme/homeLayout';
 import { MOTION, useReducedMotion } from '@/theme/motion';
@@ -58,6 +60,13 @@ const errors = {
   divide_by_zero: 'Cannot divide by zero',
 };
 const blank = (walletId: string): Details => ({ walletId, note: '', category: '' });
+
+// Singleton web keyboard dispatcher so duplicate hidden Stack mounts can never multiply keypresses.
+let activeWebKeydown: ((e: KeyboardEvent) => void) | null = null;
+let webKeydownListenerBound = false;
+function handleGlobalWebKeydown(e: KeyboardEvent) {
+  activeWebKeydown?.(e);
+}
 
 interface CalcKeyProps {
   k: Key;
@@ -191,7 +200,12 @@ function Calculator() {
   const recentTxs = useMemo(() => {
     if (!inDesktopShell || !w) return [];
     return transactions
-      .filter((tx) => tx.walletId === w.id && !tx.deletedAt && !isReserved(tx.category))
+      .filter(
+        (tx) =>
+          (tx.walletId === w.id || tx.transferWalletId === w.id) &&
+          !tx.deletedAt &&
+          !isReserved(tx.category)
+      )
       .slice(0, 4);
   }, [inDesktopShell, w, transactions]);
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
@@ -406,19 +420,26 @@ function Calculator() {
   useEffect(() => {
     if (Platform.OS !== 'web' || path !== '/' || !isFocused || sheet) return;
     function handle(e: KeyboardEvent) {
+      if (isPinLockActive()) return;
+      const targetEl = e.target instanceof HTMLElement ? e.target : null;
       if (
+        e.isComposing ||
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        document.querySelector('[aria-modal=true]')
+        targetEl instanceof HTMLInputElement ||
+        targetEl instanceof HTMLTextAreaElement ||
+        targetEl instanceof HTMLSelectElement ||
+        targetEl?.isContentEditable ||
+        document.querySelector('[aria-modal="true"]')
       ) {
         return;
       }
       if (e.key === 'Enter') {
+        if (targetEl?.closest('button, a[href], [role="button"]')) {
+          return;
+        }
         e.preventDefault();
-        if (e.target instanceof HTMLElement) e.target.blur();
         pressRef.current(e.shiftKey ? 'Income' : 'Spend');
         return;
       }
@@ -430,8 +451,16 @@ function Calculator() {
         pressRef.current(key);
       }
     }
-    window.addEventListener('keydown', handle);
-    return () => window.removeEventListener('keydown', handle);
+    if (!webKeydownListenerBound && typeof window !== 'undefined') {
+      window.addEventListener('keydown', handleGlobalWebKeydown);
+      webKeydownListenerBound = true;
+    }
+    activeWebKeydown = handle;
+    return () => {
+      if (activeWebKeydown === handle) {
+        activeWebKeydown = null;
+      }
+    };
   }, [path, isFocused, sheet]);
 
   if (!w) {
@@ -635,9 +664,10 @@ function Calculator() {
             recentTxs.map((tx) => {
               const isInc = tx.type === 'income';
               const isTr = tx.type === 'transfer';
-              const amtColor = isTr ? t.textSecondary : isInc ? t.income : t.expense;
-              const prefix = isTr ? '⇄ ' : isInc ? '+' : '−';
-              const title = tx.category?.trim() && tx.category !== 'General' ? tx.category : tx.note?.trim() || (isTr ? 'Transfer' : isInc ? 'Income' : 'Uncategorized');
+              const isIncomingTr = isTr && tx.transferWalletId === w.id && tx.walletId !== w.id;
+              const amtColor = isTr ? (isIncomingTr ? t.income : t.textSecondary) : isInc ? t.income : t.expense;
+              const prefix = isTr ? (isIncomingTr ? '+⇄ ' : '⇄ ') : isInc ? '+' : '−';
+              const title = tx.category?.trim() && tx.category !== 'General' ? tx.category : tx.note?.trim() || (isTr ? (isIncomingTr ? 'Transfer in' : 'Transfer out') : isInc ? 'Income' : 'Uncategorized');
               return (
                 <Pressable
                   key={tx.id}
@@ -657,7 +687,7 @@ function Calculator() {
                       {title}
                     </Text>
                     <Text numberOfLines={1} style={{ color: t.textMuted, fontSize: 11.5 }}>
-                      {tx.effectiveDate ?? tx.occurredAt.slice(0, 10)}
+                      {localDay(tx)}
                       {tx.note && tx.note !== title ? ` · ${tx.note}` : ''}
                     </Text>
                   </View>
@@ -722,10 +752,10 @@ function Calculator() {
                 }}
                 style={{
                   flexGrow: 1,
-                  flexShrink: 0,
+                  flexShrink: 1,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingHorizontal: inDesktopShell ? 10 : 6,
+                  paddingHorizontal: inDesktopShell ? 8 : 5,
                   paddingVertical: 8,
                   borderRadius: 999,
                   backgroundColor: active ? t.accent : t.keyBg,
@@ -765,10 +795,10 @@ function Calculator() {
                 }}
                 style={{
                   flexGrow: 1,
-                  flexShrink: 0,
+                  flexShrink: 1,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingHorizontal: inDesktopShell ? 10 : 6,
+                  paddingHorizontal: inDesktopShell ? 8 : 5,
                   paddingVertical: 8,
                   borderRadius: 999,
                   backgroundColor: customSelected ? t.accent : t.keyBg,

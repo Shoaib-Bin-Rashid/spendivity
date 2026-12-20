@@ -41,7 +41,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const params = useGlobalSearchParams<{ section?: string }>();
   const currentSection = typeof params.section === 'string' ? params.section : '';
-  const { user, syncState, transactions } = useSpendly();
+  const { user, syncState, pendingCount, lastSyncedAt, transactions } = useSpendly();
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -64,10 +64,6 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     return count;
   }, [transactions]);
 
-  if (!isDesktop) {
-    return <DesktopShellContext.Provider value={false}>{children}</DesktopShellContext.Provider>;
-  }
-
   const primaryNav: NavItem[] = [
     { id: 'calc', label: 'Calculator', icon: 'calculator-outline', activeIcon: 'calculator', pathname: '/' },
     {
@@ -85,7 +81,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       icon: 'bar-chart-outline',
       activeIcon: 'bar-chart',
       pathname: '/analytics',
-      section: 'insights',
+      section: 'dashboard',
     },
   ];
 
@@ -93,6 +89,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     { id: 'loans', label: 'Lend & Borrow', icon: 'swap-horizontal-outline', activeIcon: 'swap-horizontal', pathname: '/analytics', section: 'loans' },
     { id: 'goals', label: 'Savings Goals', icon: 'flag-outline', activeIcon: 'flag', pathname: '/analytics', section: 'goals' },
     { id: 'recurring', label: 'Recurring', icon: 'repeat-outline', activeIcon: 'repeat', pathname: '/analytics', section: 'recurring' },
+    { id: 'templates', label: 'Templates', icon: 'copy-outline', activeIcon: 'copy', pathname: '/analytics', section: 'templates' },
     { id: 'categories', label: 'Categories', icon: 'pricetag-outline', activeIcon: 'pricetag', pathname: '/analytics', section: 'categories' },
     { id: 'export', label: 'Export & Backup', icon: 'download-outline', activeIcon: 'download', pathname: '/analytics', section: 'export' },
   ];
@@ -101,8 +98,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     if (item.pathname === '/') return pathname === '/' || pathname === '/index';
     if (item.pathname !== '/analytics') return pathname === item.pathname;
     if (pathname !== '/analytics') return false;
-    if (item.section === 'insights') {
-      return !currentSection || currentSection === 'insights';
+    if (item.section === 'dashboard') {
+      return !currentSection || currentSection === 'dashboard' || currentSection === 'insights';
     }
     return currentSection === item.section;
   };
@@ -125,16 +122,22 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     ? theme.textMuted
     : syncState === 'error'
       ? theme.expense
-      : syncState === 'syncing'
+      : syncState === 'syncing' || pendingCount > 0
         ? theme.warning
-        : theme.accent;
+        : lastSyncedAt
+          ? theme.accent
+          : theme.textMuted;
   const syncLabel = !user
     ? 'Guest · Offline'
     : syncState === 'syncing'
       ? 'Syncing...'
       : syncState === 'error'
         ? 'Sync paused'
-        : 'Cloud Synced';
+        : pendingCount > 0
+          ? `Pending sync (${pendingCount})`
+          : lastSyncedAt
+            ? 'Cloud Synced'
+            : 'Connecting...';
 
   const renderItem = (item: NavItem) => {
     const active = isActive(item);
@@ -191,18 +194,19 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <DesktopShellContext.Provider value={true}>
-      <View style={[styles.root, { backgroundColor: canvasBg }]}>
-        {/* Persistent macOS / Web Sidebar */}
-        <View
-          style={[
-            styles.sidebar,
-            {
-              backgroundColor: sidebarBg,
-              borderRightColor: theme.border,
-            },
-          ]}
-        >
+    <DesktopShellContext.Provider value={isDesktop}>
+      <View style={isDesktop ? [styles.root, { backgroundColor: canvasBg }] : { flex: 1 }}>
+        {/* Persistent macOS / Web Sidebar (mounted only on desktop >= 900px without remounting children) */}
+        {isDesktop ? (
+          <View
+            style={[
+              styles.sidebar,
+              {
+                backgroundColor: sidebarBg,
+                borderRightColor: theme.border,
+              },
+            ]}
+          >
           {/* Brand Header */}
           <Pressable
             accessibilityRole="button"
@@ -340,9 +344,12 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
             </View>
           </View>
         </View>
+        ) : null}
 
         {/* Main Workspace Content */}
-        <View style={[styles.main, { backgroundColor: canvasBg }]}>{children}</View>
+        <View style={isDesktop ? [styles.main, { backgroundColor: canvasBg }] : { flex: 1 }}>
+          {children}
+        </View>
       </View>
     </DesktopShellContext.Provider>
   );

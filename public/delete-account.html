@@ -75,22 +75,20 @@
       <h2>Option 1: Instant Self-Service Deletion in the App (Recommended)</h2>
       <ol>
         <li>Open <strong>Spendly</strong> and sign in to your account.</li>
-        <li>Open <strong>Menu → Account and sync</strong>.</li>
-        <li>Optional: export a backup first via <strong>Menu → Export data</strong>.</li>
-        <li>Scroll to the bottom and tap <strong>Delete account</strong>, then confirm.</li>
+        <li>Open <strong>Account &amp; Sync</strong> (via <strong>Menu → Account and sync</strong> on mobile or the sidebar account card on desktop).</li>
+        <li>Optional: export a backup first via <strong>Export data</strong>.</li>
+        <li>Tap <strong>Delete cloud account</strong>, verify the email code sent to your address, type <strong>DELETE</strong>, and confirm <strong>Permanently delete account</strong>.</li>
       </ol>
-      <p>Deletion executes immediately and permanently removes your authentication account and cloud ledger.</p>
+      <p>Cloud deletion executes immediately and permanently removes your authentication account and synced cloud ledger.</p>
     </section>
 
     <section>
       <h2>What Data Is Deleted Immediately</h2>
       <ul>
         <li>Your Supabase authentication account and email identifier</li>
-        <li>All synced wallets, transactions, transfers, and categories</li>
-        <li>All synced savings goals, recurring rules, templates, and lend/borrow records</li>
-        <li>All cached local records for that signed-in account on the active device</li>
+        <li>All cloud-synced wallets, transactions, and transfers stored in Supabase</li>
       </ul>
-      <p><strong>Retention period:</strong> Zero days after confirmation. No backup copy of deleted accounts is retained by Spendly.</p>
+      <p><strong>Local device caches:</strong> Because Spendly is offline-first, signing out or deleting your cloud account leaves previously cached local copies on your device until you clear app storage or uninstall Spendly. <strong>Cloud retention period:</strong> Zero days after confirmation — no server backup copy of deleted accounts is retained.</p>
     </section>
 
     <section>
@@ -104,7 +102,7 @@
     </section>
 
     <footer>
-      <a href="/">← Back to Spendly</a> · <a href="/privacy.html">Privacy Policy</a>
+      <a href="./">← Back to Spendly</a> · <a href="./privacy.html">Privacy Policy</a>
     </footer>
   </main>
 </body>

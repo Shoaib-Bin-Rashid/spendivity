@@ -24,7 +24,7 @@ const SECTIONS = [
   },
   {
     title: '5. Export & Permanent Deletion',
-    body: 'You can export all your records as CSV or JSON anytime from Menu -> Export data. You can permanently delete your cloud account and all synced records anytime from Menu -> Account and sync -> Delete account.',
+    body: 'You can export all your records as CSV or JSON anytime from Export data. You can permanently delete your cloud account and synced cloud records anytime from Account & Sync -> Delete cloud account (verified with an email code and typing DELETE). Local offline copies stay on your device until you clear app data or uninstall Spendly.',
   },
   {
     title: '6. Contact',

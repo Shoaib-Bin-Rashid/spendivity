@@ -19,6 +19,7 @@ import {
   INITIAL_LOCKOUT_STATE,
   PIN_LENGTH,
   recordFailedPinAttempt,
+  setPinLockActive,
   type PinLockoutState,
 } from '@/domain/pinLock';
 import { useSpendly } from '@/store/SpendlyContext';
@@ -115,15 +116,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     }
     check(true);
     const sub = AppState.addEventListener('change', (state) => {
-      // Ignore transient AppState churn while native BiometricPrompt is open
-      if (bioPrompting.current) {
-        if (state === 'active') setIsActive(true);
-        return;
-      }
-      if (state === 'inactive') {
-        setIsActive(false);
-        setInactiveCover(true);
-      } else if (state === 'background') {
+      if (state === 'background') {
         setIsActive(false);
         setInactiveCover(true);
         bioReqId.current += 1;
@@ -132,6 +125,16 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
           void LocalAuthentication.cancelAuthenticate().catch(() => undefined);
         }
         check(false);
+        return;
+      }
+      // Ignore transient inactive/active AppState churn while native BiometricPrompt is open
+      if (bioPrompting.current) {
+        if (state === 'active') setIsActive(true);
+        return;
+      }
+      if (state === 'inactive') {
+        setIsActive(false);
+        setInactiveCover(true);
       } else if (state === 'active') {
         setIsActive(true);
         setInactiveCover(false);
@@ -265,19 +268,22 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
     const token = otpCode.trim();
     const supabase = getSupabaseClient();
     if (!email || !supabase || otpBusy) return;
-    if (token.length < 6) {
-      setOtpStatus('Enter the 6-digit code from your email.');
+    if (!/^\d{6,8}$/.test(token)) {
+      setOtpStatus('Enter the 6-digit numeric code from your email.');
       return;
     }
     setOtpBusy(true);
     setOtpStatus(null);
     try {
-      const { error: verifyErr } = await supabase.auth.verifyOtp({
+      const { data: verifyData, error: verifyErr } = await supabase.auth.verifyOtp({
         email,
         token,
         type: 'email',
       });
       if (verifyErr) throw verifyErr;
+      if (verifyData?.user?.id && verifyData.user.id !== user?.id) {
+        throw new Error('Verified account mismatch.');
+      }
       await clearStoredPin();
       await clearPinLockout();
       savePrefs({ biometricUnlock: false });
@@ -370,6 +376,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
   }
 
   const showBioKey = Platform.OS !== 'web' && bioReady && biometricUnlock;
+  setPinLockActive(locked || inactiveCover);
 
   return (
     <View style={{ flex: 1 }}>
@@ -377,6 +384,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
 
       {inactiveCover && !locked ? (
         <View
+          aria-modal={true}
           style={[
             StyleSheet.absoluteFill,
             { backgroundColor: theme.bg, zIndex: 9998, justifyContent: 'center', alignItems: 'center' },
@@ -389,6 +397,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       {locked ? (
         <SafeAreaView
           accessibilityViewIsModal
+          aria-modal={true}
           style={[
             StyleSheet.absoluteFill,
             styles.safe,
