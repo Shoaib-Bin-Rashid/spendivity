@@ -43,11 +43,19 @@ export function checkDuplicate(previous: Wallet | Transaction, row: Wallet | Tra
 export interface PlanWrite {key:string; value:string; expected:string|null}
 
 // Device-local receipts prevent a second copy after loss of the UI acknowledgement.
-export async function mapGuestCopy(wallets:Wallet[],entries:Transaction[],owner:string,receipt:(key:string)=>Promise<string|null>,save:(key:string,id:string)=>Promise<void>){
- const ids=new Map<string,string>();
+export async function mapGuestCopy(
+  wallets:Wallet[],
+  entries:Transaction[],
+  owner:string,
+  receipt:(key:string)=>Promise<string|null>,
+  save:(key:string,id:string)=>Promise<void>,
+  existingWalletMap:Record<string,string>={}
+){
+ const ids=new Map<string,string>(Object.entries(existingWalletMap));
  const newWallets:Wallet[]=[];
  const newEntries:Transaction[]=[];
  for(const wallet of wallets){
+   if(ids.has(wallet.id))continue;
    const key='copy_wallet_'+owner+'_'+wallet.id;
    const existing=await receipt(key);
    const id=existing??generateUuidV4();

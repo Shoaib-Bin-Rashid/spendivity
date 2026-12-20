@@ -147,6 +147,7 @@ export default function AnalyticsScreen() {
     if(section==='export'&&!user)void getSyncMeta(restoreKey).then(raw=>offerRollback(Boolean(raw))).catch(()=>offerRollback(false));
   },[section,user]);
   const [rawBackup, setRawBackup] = useState('');
+  const [csvRange, setCsvRange] = useState<'month' | '90d' | 'all'>('all');
   const [verified, setVerified] = useState<ReturnType<typeof readLedger> | null>(null);
   const [csvRows, setCsvRows] = useState<ReturnType<typeof previewCsv> | null>(null);
   const restoring = useRef(false);
@@ -380,19 +381,32 @@ export default function AnalyticsScreen() {
 
   const currency = activeWallet?.currencyCode ?? 'BDT';
 
+  const csvTransactions = useMemo(() => {
+    const active = transactions.filter((t) => !t.deletedAt);
+    if (csvRange === 'all') return active;
+    const cutoff =
+      csvRange === 'month'
+        ? `${todayIso.slice(0, 7)}-01`
+        : addDaysToIsoDate(todayIso, -89);
+    return active.filter((t) => localDay(t) >= cutoff);
+  }, [transactions, csvRange, todayIso]);
+
   const handleExport = async (format: 'csv' | 'json') => {
     setExportStatus(null);
     const isCsv = format === 'csv';
     try {
-      if (isCsv && !transactions.length) {
-        setExportStatus('No transactions to export yet.');
+      const targetTxs = isCsv ? csvTransactions : transactions;
+      if (isCsv && !targetTxs.length) {
+        setExportStatus('No transactions in the selected period to export.');
         return;
       }
       const text = isCsv
-        ? serializeTransactionsToCsv(transactions, wallets)
+        ? serializeTransactionsToCsv(targetTxs, wallets)
         : exportLedger(wallets, transactions,await readPlans(wallets,getSyncMeta));
       if (!isCsv) readLedger(text);
-      const filename = 'spendly-' + todayIso + '.' + format;
+      const filename = isCsv
+        ? 'spendly-' + todayIso + '-' + csvRange + '.csv'
+        : 'spendly-' + todayIso + '.json';
       if (Platform.OS === 'web') {
         const blob = new Blob([text], {
           type: isCsv ? 'text/csv;charset=utf-8;' : 'application/json',
@@ -1226,7 +1240,7 @@ export default function AnalyticsScreen() {
                 }}
               >
                 <Text style={{ color: theme.textMuted, fontSize: 12 }}>Spendly</Text>
-                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.0.0 · Offline-First</Text>
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.1.0 · Offline-First</Text>
               </View>
             </View>
           </>
@@ -1238,6 +1252,42 @@ export default function AnalyticsScreen() {
             <Text style={{ color: theme.textPrimary }}>
               Your export contains private amounts, notes and wallet names. Store it securely.
             </Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {([
+                ['month', 'This Month'],
+                ['90d', 'Last 90 Days'],
+                ['all', 'All History'],
+              ] as const).map(([id, label]) => {
+                const active = csvRange === id;
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setCsvRange(id)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      alignItems: 'center',
+                      backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                      borderColor: active ? theme.accent : theme.border,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: active ? '#FFFFFF' : theme.textSecondary,
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
             <Pressable
               onPress={() => void handleExport('csv')}
               style={[
@@ -1247,7 +1297,8 @@ export default function AnalyticsScreen() {
             >
               <Ionicons name="download-outline" size={17} color={theme.accent} />
               <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '700' }}>
-                Export All Transactions (CSV)
+                Export CSV ({csvTransactions.length}{' '}
+                {csvTransactions.length === 1 ? 'entry' : 'entries'})
               </Text>
             </Pressable>
             <Text style={{ color: theme.textSecondary }}>

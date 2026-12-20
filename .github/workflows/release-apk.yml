@@ -29,6 +29,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies
         run: npm ci
 
@@ -86,7 +89,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --max-workers=2
+          ./gradlew assembleRelease --no-daemon
 
       - name: Verify APK signature & bundle
         run: |
@@ -95,14 +98,14 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -n 1)
           "$APKSIGNER" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/Spendly-Android-v1.0.0.apk
-          ls -lh dist/Spendly-Android-v1.0.0.apk
+          cp "$APK" dist/Spendly-Android.apk
+          ls -lh dist/Spendly-Android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Spendly-Android-APK
-          path: dist/Spendly-Android-v1.0.0.apk
+          path: dist/Spendly-Android.apk
           retention-days: 30
 
       - name: Determine release tag
@@ -129,5 +132,5 @@ jobs:
             - Offline-first SQLite + live Supabase Cloud Sync (Google & Email)
             - PIN Lock OFF by default (enable anytime in Settings -> Security)
             - Verified with TypeScript strict check + 129 unit tests
-          files: dist/Spendly-Android-v1.0.0.apk
+          files: dist/Spendly-Android.apk
           prerelease: ${{ steps.meta.outputs.prerelease }}

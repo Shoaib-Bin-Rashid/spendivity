@@ -252,14 +252,14 @@ export async function setSyncMeta(key: string, value: string, expected?: string 
   });
 }
 
-export async function importGuest(wallets: Wallet[], transactions: Transaction[],owner?:string,bundles:Bundle[]=[]) {
-  validateGuestImport(wallets, transactions);
+export async function importGuest(wallets: Wallet[], transactions: Transaction[],owner?:string,bundles:Bundle[]=[],walletMap:Record<string,string>={}) {
+  if (!Object.keys(walletMap).length) validateGuestImport(wallets, transactions);
   const added=additions();
   await run('readwrite', async db => {
     if(owner){
       const store=db.objectStore('meta');
       const copy=await mapGuestCopy(wallets,transactions,owner,
-        async key=>(await read(store.get(key)))??null,async(key,id)=>{await read(store.add(id,key))});
+        async key=>(await read(store.get(key)))??null,async(key,id)=>{await read(store.add(id,key))},walletMap);
       wallets=copy.wallets;transactions=copy.transactions;
     }
     for (const row of [...wallets, ...transactions]) {

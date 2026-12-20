@@ -540,15 +540,15 @@ async function writeMeta(db:SQLite.SQLiteDatabase,key:string,value:string,expect
   );
 }
 
-export async function importGuest(wallets: Wallet[], transactions: Transaction[],owner?:string,bundles:Bundle[]=[]) {
-  validateGuestImport(wallets, transactions);
+export async function importGuest(wallets: Wallet[], transactions: Transaction[],owner?:string,bundles:Bundle[]=[],walletMap:Record<string,string>={}) {
+  if (!Object.keys(walletMap).length) validateGuestImport(wallets, transactions);
   const added=additions();
   const db = await getDb();
   await db.withExclusiveTransactionAsync(async conn => {
     if(owner){
       const copy=await mapGuestCopy(wallets,transactions,owner,
         async key=>(await conn.getFirstAsync<{value:string}>('SELECT value FROM sync_meta WHERE key=?',[key]))?.value??null,
-        (key,id)=>writeMeta(conn,key,id,null));
+        (key,id)=>writeMeta(conn,key,id,null),walletMap);
       wallets=copy.wallets;transactions=copy.transactions;
     }
     for (const w of wallets) {
