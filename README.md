@@ -1,6 +1,8 @@
-# Spendly
+# Spendivity
 
-Cross-platform, calculator-first personal money manager built with **Expo + React Native + TypeScript (strict) + SQLite (offline-first) + Supabase (Auth, Postgres, RLS, Realtime)**.
+Offline-first personal & shared group expense tracker with a 3-second calculator entry, built with **Expo + React Native + TypeScript (strict) + SQLite / IndexedDB + optional Supabase (Auth, Postgres, RLS, Realtime)**.
+
+> Provisional display name is **Spendivity**; technical identifiers (`slug`, `scheme`, `com.shoaib.spendly`, storage keys, DB schema) remain unchanged to preserve existing installs, updates, and backups.
 
 ## Core Highlights
 - **3-Second Calculator Home**: Type `60 + 20` -> live evaluates to `Tk 80` using exact BigInt rational math -> tap `Spend` or `Income`.

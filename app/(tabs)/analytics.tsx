@@ -85,7 +85,7 @@ const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; label: string }> = [
 export default function AnalyticsScreen() {
   const theme = useSpendlyTheme();
   const inDesktopShell = useDesktopShell();
-  const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
+  const actionText = theme.isDark ? theme.operatorInk : theme.accent;
   const { preference, setPreference } = useThemePreference();
   const {
     todayIso,

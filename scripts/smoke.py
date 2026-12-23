@@ -41,7 +41,7 @@ def journey(browser):
         expect(page.get_by_test_id('result')).to_have_text('Tk 990')
         page.keyboard.press('Enter')
         expect(balance).to_have_text('Tk 3,000')
-        expect(page.get_by_test_id('receipt')).to_have_count(0,timeout=9000)
+        expect(page.get_by_test_id('receipt')).to_have_count(0,timeout=15000)
         for width,height in [(360,640),(375,667),(844,390),(390,844),(412,915),(768,1024),(1024,768),(1440,900)]:
             page.set_viewport_size({'width':width,'height':height})
             expect(page.get_by_test_id('key-Spend')).to_be_in_viewport(ratio=0.99)

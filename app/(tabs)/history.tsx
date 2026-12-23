@@ -56,7 +56,7 @@ export default function HistoryScreen() {
   const theme = useSpendlyTheme();
   const timeInk = historyTimeInk(theme);
   const inDesktopShell = useDesktopShell();
-  const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
+  const actionText = theme.isDark ? theme.operatorInk : theme.accent;
   const {
     value: { mask },
   } = usePreferences();
@@ -383,7 +383,7 @@ export default function HistoryScreen() {
                 : (wallet?.name ?? 'Wallet')}
             </Text>
             {loggedTime ? <Text style={[styles.exprTag,{color:timeInk}]}>{loggedTime}</Text> : null}
-            {item.expression ? (
+            {item.expression && /[+\-−×÷*/]/.test(item.expression) ? (
               <Text style={[styles.exprTag, { color: theme.textMuted }]}>
                 Calc: {item.expression}
               </Text>

@@ -280,7 +280,7 @@ export function PreferencesForm() {
               onValueChange={(v) => save({ [k]: v })}
               accessibilityLabel={label}
               trackColor={track}
-              thumbColor="#FFFFFF"
+              thumbColor={value[k] ? t.onAccent : t.isDark ? '#E5E7EB' : '#FFFFFF'}
             />
           </View>
         ))}
@@ -323,7 +323,7 @@ export function PreferencesForm() {
               onValueChange={(v) => save({ [k]: v })}
               accessibilityLabel={label}
               trackColor={track}
-              thumbColor="#FFFFFF"
+              thumbColor={value[k] ? t.onAccent : t.isDark ? '#E5E7EB' : '#FFFFFF'}
             />
           </View>
         ))}
