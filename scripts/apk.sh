@@ -33,7 +33,7 @@ apk="app/build/outputs/apk/$mode/app-$mode.apk"
 tools=$(find "$sdk/build-tools" -name apksigner -type f | sort | tail -1)
 "$tools" verify "$apk"
 "$(dirname "$tools")/aapt" dump badging "$apk" > "$dir/badging.txt"
-grep -F "package: name="com.shoaib.spendly.$variant"" "$dir/badging.txt"
+grep -F "package: name='com.shoaib.spendly.$variant'" "$dir/badging.txt"
 unzip -l "$apk" > "$dir/contents.txt"
 if [[ $mode = release ]]; then grep 'assets/index.android.bundle' "$dir/contents.txt"; fi
 mkdir -p "$root/dist"

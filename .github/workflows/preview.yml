@@ -1,5 +1,10 @@
-name: Internal Spendly preview
-on: workflow_dispatch
+name: Spendivity Preview APK (test only)
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/preview.yml
 permissions:
   contents: read
 jobs:
@@ -21,7 +26,7 @@ jobs:
       - run: npm run apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Spendly-preview
+          name: Spendivity-preview
           path: dist/Spendly-preview.apk
           if-no-files-found: error
           retention-days: 7
