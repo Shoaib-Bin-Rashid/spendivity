@@ -24,8 +24,8 @@ interface NavItem {
 
 const WEB_POLISH_CSS = `
 [role="button"] { cursor: pointer; transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 120ms ease; }
-[role="button"]:focus-visible { outline: 2px solid #10B981; outline-offset: 2px; }
-input:focus-visible, textarea:focus-visible { outline: 2px solid #10B981; outline-offset: 1px; }
+[role="button"]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 [data-testid^="key-"] { user-select: none; -webkit-user-select: none; }
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: transparent; }

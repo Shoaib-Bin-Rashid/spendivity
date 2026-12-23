@@ -124,26 +124,57 @@ export function deriveSpendlyTheme(dark:boolean,appearance:AppearancePreference)
   const style=LAUNCH_STYLES.find(s=>s.id===appearance.styleId)??LAUNCH_STYLES[0];
   const custom=palette.id!==DEFAULT_APPEARANCE.paletteId;
   const tint=dark?palette.darkAccent:palette.lightAccent;
-  const surface=custom?blendColor(base.surface,tint,dark?0.045:0.025):base.surface;
+  const bg=custom?(dark?blendColor(base.bg,tint,0.03):blendColor(base.bg,tint,0.015)):base.bg;
+  let surface=custom?blendColor(base.surface,tint,dark?0.055:0.03):base.surface;
+  let surfaceElevated=custom?blendColor(base.surfaceElevated,tint,dark?0.07:0.045):base.surfaceElevated;
   const accent=custom?accentAgainst(tint,surface,dark):base.accent;
-  const keyBase=custom?blendColor(base.keyBg,tint,dark?0.08:0.055):base.keyBg;
-  let keyBg=keyBase,keyOpBg=custom?blendColor(base.surface,tint,dark?0.17:0.14):base.keyOpBg;
+  const keyBase=custom?blendColor(base.keyBg,tint,dark?0.09:0.06):base.keyBg;
+  let keyBg=keyBase;
+  let keyOpBg=custom?blendColor(base.surface,tint,dark?0.20:0.16):base.keyOpBg;
+  let border=base.border;
   let keyBorderWidth=0,keyBorderColor='transparent',walletRadius=24;
   switch(style.id){
     case 'liquid_glass':
-      keyBg=blendColor(surface,tint,dark?0.12:0.075);
-      keyBorderWidth=1;keyBorderColor=blendColor(surface,tint,0.33);walletRadius=28;break;
+      // Apple Liquid Glass: luminous frosted rim, airy glass fill, generous rounded silhouette
+      surface=blendColor(surface,tint,dark?0.08:0.045);
+      surfaceElevated=blendColor(surfaceElevated,dark?'#FFFFFF':'#FFFFFF',dark?0.08:0.45);
+      keyBg=blendColor(surface,dark?'#FFFFFF':tint,dark?0.11:0.085);
+      keyOpBg=blendColor(surface,tint,dark?0.26:0.20);
+      keyBorderWidth=1;
+      keyBorderColor=blendColor(surface,dark?'#FFFFFF':tint,dark?0.28:0.30);
+      border=dark?'rgba(255, 255, 255, 0.16)':blendColor('#CBD5E1',tint,0.28);
+      walletRadius=30;
+      break;
     case 'material_expressive':
-      keyBorderWidth=1;keyBorderColor=blendColor(keyBase,tint,0.18);walletRadius=20;break;
+      // Sculptural tonal surfaces with bold squircle radius & expressive operator pill
+      keyBg=blendColor(keyBase,tint,dark?0.14:0.10);
+      keyOpBg=blendColor(surface,tint,dark?0.30:0.24);
+      keyBorderWidth=1;
+      keyBorderColor=blendColor(keyBg,tint,dark?0.24:0.22);
+      walletRadius=28;
+      break;
     case 'precision_minimal':
-      keyBg=surface;keyBorderWidth=1;keyBorderColor=blendColor(surface,tint,0.28);walletRadius=14;break;
+      // Swiss-watch architectural hairlines: flat recessed keys, sharp corners
+      keyBg=surface;
+      keyOpBg=blendColor(surface,tint,dark?0.15:0.10);
+      keyBorderWidth=1;
+      keyBorderColor=blendColor(surface,dark?'#FFFFFF':'#0F172A',dark?0.20:0.18);
+      border=dark?'rgba(255, 255, 255, 0.15)':'#CBD5E1';
+      walletRadius=12;
+      break;
     case 'bento':
-      keyBg=blendColor(keyBase,tint,0.075);keyBorderWidth=1;keyBorderColor=blendColor(keyBase,tint,0.22);walletRadius=16;break;
+      // Modular stepped tiles with distinct soft-card separation
+      surface=blendColor(bg,dark?'#FFFFFF':'#0F172A',dark?0.075:0.025);
+      keyBg=blendColor(surface,dark?'#FFFFFF':tint,dark?0.10:0.08);
+      keyOpBg=blendColor(surface,tint,dark?0.24:0.18);
+      keyBorderWidth=1;
+      keyBorderColor=blendColor(keyBg,tint,dark?0.26:0.22);
+      walletRadius=18;
+      break;
   }
-  return {...base,appearance,accent,onAccent:readableInk(accent),surface,
-    surfaceElevated:custom?blendColor(base.surfaceElevated,tint,dark?0.055:0.035):base.surfaceElevated,
+  return {...base,bg,appearance,accent,onAccent:readableInk(accent),surface,surfaceElevated,border,
     walletBg:custom?(dark?palette.walletDark:palette.walletLight):base.walletBg,
-    keyBg,keyOpBg,operatorInk:custom?accentAgainst(accent,keyOpBg,dark):base.operatorInk,
+    keyBg,keyOpBg,operatorInk:custom||style.id!=='classic_minimal'?accentAgainst(accent,keyOpBg,dark):base.operatorInk,
     keyRadiusFactor:style.keyRadiusFactor,keyBorderWidth,keyBorderColor,walletRadius};
 }
 

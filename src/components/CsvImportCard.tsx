@@ -67,8 +67,8 @@ export function CsvImportCard(){
    finally{lock.current=false;if(alive.current)setBusy(false);}
  }
  const btn=(label:string,action:()=>void,selected=false,disabled=false)=><Pressable accessibilityRole="button" disabled={busy||disabled}
-   onPress={action} style={{padding:10,borderRadius:10,backgroundColor:selected?'#A4F2BF':t.keyBg,opacity:busy||disabled?0.5:1}}>
-   <Text style={{color:selected?'#101713':t.textPrimary,fontWeight:'600'}}>{label}</Text></Pressable>;
+   onPress={action} style={{padding:10,borderRadius:10,backgroundColor:selected?t.accent:t.keyBg,opacity:busy||disabled?0.5:1}}>
+   <Text style={{color:selected?t.onAccent:t.textPrimary,fontWeight:'600'}}>{label}</Text></Pressable>;
  return <View style={{gap:8,borderWidth:1,borderColor:t.border,borderRadius:14,padding:12}}>
    <Text style={{color:t.textPrimary,fontWeight:'700',fontSize:16}}>Bulk import CSV</Text>
    <Text style={{color:t.textSecondary,fontSize:12}}>Paste a Spendivity-format CSV. Map wallets, review rows and confirm once. Transfers, opening balances, charges and loan principal must use their original workflow.</Text>

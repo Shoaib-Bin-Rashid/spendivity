@@ -412,7 +412,7 @@ export function HomeSheet({
                 <View key={title}>
                   <Text
                     style={{
-                      color: t.isDark ? '#A4F2BF' : '#08754B',
+                      color: t.isDark ? t.operatorInk : t.accent,
                       fontSize: 11,
                       fontWeight: '700',
                       letterSpacing: 0.8,
@@ -725,7 +725,7 @@ export function HomeSheet({
                     }}
                     onPress={() => change({ ...draft, category: suggestion })}
                   >
-                    <Text style={{ color: t.isDark ? '#A4F2BF' : '#08754B', fontWeight: '600' }}>
+                    <Text style={{ color: t.isDark ? t.operatorInk : t.accent, fontWeight: '600' }}>
                       Suggested category · {suggestion}
                     </Text>
                   </Pressable>

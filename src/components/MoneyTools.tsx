@@ -78,8 +78,8 @@ export function MoneyTools(props: ToolProps) {
   return <View style={{gap:8}}>
     {props.section==='Templates' && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
       {validWallets.map(w=><Pressable key={w.id} accessibilityRole="button" accessibilityState={{selected:w.id===chosen.id}} onPress={()=>setTemplateWalletId(w.id)}
-      style={{padding:10,borderRadius:10,backgroundColor:w.id===chosen.id?'#A4F2BF':theme.keyBg}}>
-      <Text style={{color:w.id===chosen.id?'#101713':theme.textPrimary,fontWeight:'600'}}>{w.name}</Text></Pressable>)}
+      style={{padding:10,borderRadius:10,backgroundColor:w.id===chosen.id?theme.accent:theme.keyBg}}>
+      <Text style={{color:w.id===chosen.id?theme.onAccent:theme.textPrimary,fontWeight:'600'}}>{w.name}</Text></Pressable>)}
     </View>}
     <Workspace key={storageKey} {...props} storageKey={storageKey} wallet={chosen} />
   </View>;
@@ -260,11 +260,11 @@ function Workspace({
           justifyContent: 'center',
           paddingHorizontal: 14,
           borderRadius: 16,
-          backgroundColor: selected ? '#A4F2BF' : theme.keyBg,
+          backgroundColor: selected ? theme.accent : theme.keyBg,
           opacity: busy ? 0.6 : 1,
         }}
       >
-        <Text style={{ fontWeight: '600', color: selected ? '#101713' : theme.textPrimary }}>
+        <Text style={{ fontWeight: '600', color: selected ? theme.onAccent : theme.textPrimary }}>
           {title}
         </Text>
       </Pressable>

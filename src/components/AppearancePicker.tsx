@@ -20,6 +20,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
  * Live mini wallet + keypad preview, 3-col scannable palette grid, >=44dp targets,
  * color-independent checkmarks, fixed status slot (zero layout jump), and error distinction.
  */
+const STYLE_HINTS: Record<LaunchStyleId, string> = {
+  classic_minimal: 'Circle · Calm',
+  liquid_glass: 'Frosted · Glass',
+  material_expressive: 'Pill · Tonal',
+  precision_minimal: 'Hairline · Crisp',
+  bento: 'Tile · Modular',
+};
+
 export function AppearancePicker() {
   const theme = useSpendlyTheme();
   const { appearance = DEFAULT_APPEARANCE, setAppearance } = useThemePreference();
@@ -117,6 +125,21 @@ export function AppearancePicker() {
               style={[
                 styles.miniKey,
                 {
+                  backgroundColor: previewTheme.keyBg,
+                  borderRadius: miniKeyRadius,
+                  borderWidth: previewTheme.keyBorderWidth,
+                  borderColor: previewTheme.keyBorderColor,
+                },
+              ]}
+            >
+              <Text style={{ color: previewTheme.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                8
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.miniKey,
+                {
                   backgroundColor: previewTheme.keyOpBg,
                   borderRadius: miniKeyRadius,
                   borderWidth: previewTheme.keyBorderWidth,
@@ -128,19 +151,31 @@ export function AppearancePicker() {
                 ÷
               </Text>
             </View>
+          </View>
+          <View style={styles.miniKeyRow}>
             <View
               style={[
                 styles.miniKey,
                 {
-                  flex: 1.4,
-                  backgroundColor: previewTheme.accent,
+                  backgroundColor: '#A4F2BF',
                   borderRadius: miniKeyRadius,
+                  height: 26,
                 },
               ]}
             >
-              <Text style={{ color: previewTheme.onAccent, fontSize: 10.5, fontWeight: '800' }}>
-                Active
-              </Text>
+              <Text style={{ color: '#101010', fontSize: 10, fontWeight: '800' }}>Income</Text>
+            </View>
+            <View
+              style={[
+                styles.miniKey,
+                {
+                  backgroundColor: '#FF947F',
+                  borderRadius: miniKeyRadius,
+                  height: 26,
+                },
+              ]}
+            >
+              <Text style={{ color: '#101010', fontSize: 10, fontWeight: '800' }}>Spend</Text>
             </View>
           </View>
           <Text numberOfLines={1} style={{ color: theme.textSecondary, fontSize: 11.5, fontWeight: '600' }}>
@@ -267,17 +302,21 @@ export function AppearancePicker() {
               >
                 {active && <Ionicons name="checkmark" size={11} color={previewTheme.operatorInk} />}
               </View>
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: theme.textPrimary,
-                  fontSize: 12,
-                  fontWeight: active ? '800' : '600',
-                  flex: 1,
-                }}
-              >
-                {s.name}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: theme.textPrimary,
+                    fontSize: 12,
+                    fontWeight: active ? '800' : '600',
+                  }}
+                >
+                  {s.name}
+                </Text>
+                <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: 10.5 }}>
+                  {STYLE_HINTS[s.id]}
+                </Text>
+              </View>
             </Pressable>
           );
         })}

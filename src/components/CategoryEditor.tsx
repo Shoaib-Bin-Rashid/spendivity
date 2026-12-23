@@ -612,7 +612,7 @@ export function CategoryEditor() {
           justifyContent: 'center',
           alignItems: 'center',
           paddingHorizontal: 14,
-          backgroundColor: '#A4F2BF',
+          backgroundColor: t.accent,
           borderRadius: 12,
         }}
       >
