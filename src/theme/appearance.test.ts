@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('react-native',()=>({useColorScheme:()=> 'light'}));
-import {deriveSpendlyTheme,LIGHT_PALETTE,DARK_PALETTE,contrastRatio} from './tokens';
+import {deriveSpendlyTheme,LIGHT_PALETTE,DARK_PALETTE,contrastRatio,historyTimeInk} from './tokens';
 import {resolveAppearanceWalletColor,resolveWalletColor} from './walletColors';
 import {
   APPEARANCE_MODES,
@@ -57,6 +57,15 @@ describe('live appearance binding',()=>{
         expect(styles.size).toBe(5);
       }
       expect(palettes.size).toBe(12);
+    }
+  });
+  it('uses a distinct subtly tinted History time ink with at least 4.5:1 contrast on all card/sheet themes',()=>{
+    for(const dark of [false,true])for(const palette of COLOR_PALETTES)for(const style of LAUNCH_STYLES){
+      const theme=deriveSpendlyTheme(dark,{paletteId:palette.id,styleId:style.id});
+      const ink=historyTimeInk(theme);
+      expect(ink).not.toBe(theme.textSecondary);
+      expect(contrastRatio(ink,theme.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(ink,theme.surfaceElevated)).toBeGreaterThanOrEqual(4.5);
     }
   });
   it('preserves explicit wallet color and bank semantic default, tints only uncustomized main/cash',()=>{

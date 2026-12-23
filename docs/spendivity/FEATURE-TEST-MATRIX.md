@@ -1,6 +1,6 @@
 # Spendivity — Full Feature & Acceptance Test Matrix
 
-Generated 2026-12-23T22:51:25+06:00 from canonical events. **198 registered items**. Canonical states are copied, not promoted by this report.
+Generated 2026-12-23T22:53:46+06:00 from canonical events. **198 registered items**. Canonical states are copied, not promoted by this report.
 
 Source of truth: [STATUS.md](STATUS.md), [events.jsonl](events.jsonl). Real device evidence, defects, input/expected/actual, and cleanup: [PERSONAL-DEVICE-QA.md](PERSONAL-DEVICE-QA.md). Rebuild: `/usr/bin/python3 scripts/spendivity-feature-qa-matrix.py` from repo root. Do not change the master tracker from this generated report.
 
@@ -15,9 +15,9 @@ Source of truth: [STATUS.md](STATUS.md), [events.jsonl](events.jsonl). Real devi
 |---|---|---:|
 | EXPERIMENT | TODO | 2 |
 | LATER | TODO | 1 |
-| NOW | ACTIVE | 43 |
+| NOW | ACTIVE | 42 |
 | NOW | BLOCKED | 16 |
-| NOW | VERIFIED | 135 |
+| NOW | VERIFIED | 136 |
 | RESEARCH | TODO | 1 |
 
 ## Personal product and money
@@ -69,7 +69,7 @@ Source of truth: [STATUS.md](STATUS.md), [events.jsonl](events.jsonl). Real devi
 | SP-IMP-01 | LATER | Reviewed local bulk CSV | Defer new bulk workflow. Preserve section 7 safeguards for the approved later phase and 10+ entry comparison. | TODO | PQA-029 (LATER) |
 | SP-VC-01 | EXPERIMENT | Future voice input | Keep off. Future explicit consent and 50-utterance comparison with ambiguity rejection. No mic permissions in current work. | TODO | Deferred / research |
 | SP-GOL-01 | EXPERIMENT | Future goal-impact estimate | No first-release requirement. Only supported opportunity costs, no invented delay or ledger effect. | TODO | Deferred / research |
-| SP-HIST-TIME | NOW | History logged time | Show wallet-local persisted logged time in 12-hour format in History and details. Reject unsupported or inconsistent timestamps, never infer occurrence time from date-only or import. Verify synthetic new record, timezone boundaries, cleanup and no ledger migration. | ACTIVE | PQA-039 |
+| SP-HIST-TIME | NOW | History logged time | Show wallet-local persisted logged time in 12-hour format in History and details. Reject unsupported or inconsistent timestamps, never infer occurrence time from date-only or import. Verify synthetic new record, timezone boundaries, cleanup and no ledger migration. | VERIFIED | PQA-039 |
 
 ## Account, sync, merge, security
 

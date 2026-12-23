@@ -1,13 +1,13 @@
 # Spendivity · Canonical Status
 
-**Updated:** 2026-12-23T22:51:25+06:00
-**Summary:** `NOW 135/194 · ACTIVE 43 · FAILED 0 · BLOCKED 16 · TODO 0 · TOTAL 198`
+**Updated:** 2026-12-23T22:53:46+06:00
+**Summary:** `NOW 136/194 · ACTIVE 42 · FAILED 0 · BLOCKED 16 · TODO 0 · TOTAL 198`
 **Scopes:** NOW=194, LATER=1, EXPERIMENT=2, RESEARCH=1
-**Events logged:** 400
+**Events logged:** 401
 
 ## Counts by State (NOW Scope)
-- VERIFIED: 135
-- ACTIVE: 43
+- VERIFIED: 136
+- ACTIVE: 42
 - FAILED: 0
 - BLOCKED: 16
 - TODO: 0
@@ -208,4 +208,4 @@
 | SP-TPL-01 | NOW | VERIFIED | EXISTING | src/components/MoneyTools.tsx reuses existing PlanningSchema template store + 3 recents above list; npm run verify exit 0 | - |
 | SP-REC-01 | NOW | VERIFIED | EXISTING | src/components/MoneyTools.tsx renders 3 newest eligible Personal entries above Quick Templates using selectRecentEligibleEntries() without auto-save; npm run verify exit 0 | - |
 | SP-REM-01 | NOW | VERIFIED | EXISTING | src/domain/rev7.test.ts shouldFireGoalThreshold single fire | - |
-| SP-HIST-TIME | NOW | ACTIVE | PARTIAL | reports.test.ts + home.test.mjs 20/20 + tsc; native PQA-039 pending | Approved Dec23 22:45; new logged label only, no inferred occurrence/migration. |
+| SP-HIST-TIME | NOW | VERIFIED | EXISTING | PQA-039 native QA row and detail Logged 10:52 PM; actual Dhaka 22:52:13–18, exact QA row cleanup; reports + home 20/20, tsc clean | Creation time only, not occurrence; schema unchanged, invalid/cross-day suppressed. |

@@ -107,6 +107,16 @@ function accentAgainst(accent:string,bg:string,dark:boolean){
   }
   return dark?'#FFFFFF':'#000000';
 }
+/** Quiet accent for logged metadata; small text must remain readable on both cards and sheets. */
+export function historyTimeInk(theme:SpendlyPalette):string {
+  const neutral=theme.isDark?'#A3A9B2':'#475569';
+  const muted=blendColor(neutral,theme.accent,0.55);
+  for(let i=0;i<=20;i++){
+    const color=blendColor(muted,theme.isDark?'#FFFFFF':'#000000',i/20);
+    if(contrastRatio(color,theme.surface)>=4.5&&contrastRatio(color,theme.surfaceElevated)>=4.5)return color;
+  }
+  return theme.isDark?'#FFFFFF':'#000000';
+}
 export function deriveSpendlyTheme(dark:boolean,appearance:AppearancePreference):SpendlyPalette{
   const base=dark?DARK_PALETTE:LIGHT_PALETTE;
   if(appearance.paletteId===DEFAULT_APPEARANCE.paletteId&&appearance.styleId===DEFAULT_APPEARANCE.styleId)return base;

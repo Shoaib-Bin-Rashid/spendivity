@@ -42,7 +42,7 @@ import {
   type TransactionType,
 } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
-import { useSpendlyTheme } from '@/theme/tokens';
+import { useSpendlyTheme, historyTimeInk } from '@/theme/tokens';
 
 type FilterType = 'all' | TransactionType;
 
@@ -54,6 +54,7 @@ function minorToInputString(minor: number): string {
 
 export default function HistoryScreen() {
   const theme = useSpendlyTheme();
+  const timeInk = historyTimeInk(theme);
   const inDesktopShell = useDesktopShell();
   const actionText = theme.isDark ? '#A4F2BF' : theme.accent;
   const {
@@ -381,7 +382,7 @@ export default function HistoryScreen() {
                 ? `${wallet?.name ?? 'Wallet'} → ${targetWallet?.name ?? 'Wallet'}`
                 : (wallet?.name ?? 'Wallet')}
             </Text>
-            {loggedTime ? <Text style={[styles.exprTag,{color:theme.textSecondary}]}>{loggedTime}</Text> : null}
+            {loggedTime ? <Text style={[styles.exprTag,{color:timeInk}]}>{loggedTime}</Text> : null}
             {item.expression ? (
               <Text style={[styles.exprTag, { color: theme.textMuted }]}>
                 Calc: {item.expression}
@@ -1167,7 +1168,7 @@ export default function HistoryScreen() {
                   ]}
                 />
                 {editingLoggedTime && editingTx && editDate===localDay(editingTx) ? (
-                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>{editingLoggedTime} · original saved time</Text>
+                  <Text style={{ color: timeInk, fontSize: 12 }}>{editingLoggedTime} · original saved time</Text>
                 ) : null}
               </View>
 

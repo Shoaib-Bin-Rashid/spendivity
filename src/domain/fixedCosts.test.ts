@@ -21,6 +21,23 @@ describe('SP-BUD-01 fixed-cost reserve projection and settlement',()=>{
    expect(walletCashWithReserves(50000,30,false,fixedCostRows(settings,[],wallet))).toMatchObject({usableCashMinor:-45000,dailyBudgetMinor:0,shortfallMinor:45000});
    expect(walletCashWithReserves(295000,30,true,fixedCostRows(settings,[],wallet)).dailyBudgetMinor).toBe(0);
  });
+ it('reconciles exact-zero and overrun projections across Home, After Spend and Dashboard without posting',()=>{
+   const exact={nextDate:settings.nextDate,costs:[newFixedCost('QA exact reserve','2950')]};
+   const over={nextDate:settings.nextDate,costs:[newFixedCost('QA shortfall reserve','3001')]};
+   const balance=295000;
+   for(const fixture of [exact,over]){
+     const before=JSON.stringify(fixture);
+     const obligations=fixedCostRows(fixture,[],wallet);
+     const expected=balance-fixture.costs[0]!.amountMinor;
+     const home=walletCashWithReserves(balance,30,false,obligations);
+     const dash=computeUsableCashEstimate({todayIso:'2026-12-23',nextMoneyInDate:fixture.nextDate,eligibleBalanceMinor:balance,obligations});
+     expect(home).toMatchObject({grossCashMinor:balance,reservedMinor:fixture.costs[0]!.amountMinor,usableCashMinor:expected,dailyBudgetMinor:0,shortfallMinor:Math.max(0,-expected),showSecondaryLine:true});
+     expect(dash).toMatchObject({status:'ok',daysUntilMoneyIn:10,grossCashMinor:balance,usableCashMinor:expected,dailyBudgetMinor:0,shortfallMinor:Math.max(0,-expected),showSecondaryLine:true});
+     expect(walletCashWithReserves(balance,30,false,obligations,100)).toMatchObject({grossCashMinor:balance-100,usableCashMinor:expected-100,dailyBudgetMinor:0,shortfallMinor:100-expected});
+     expect(JSON.stringify(fixture)).toBe(before); // read-only projections
+   }
+   expect(walletCashWithReserves(balance,30,false,[])).toMatchObject({grossCashMinor:balance,usableCashMinor:balance,reservedMinor:0,dailyBudgetMinor:9833,shortfallMinor:0,showSecondaryLine:false});
+ });
  it('no double deduction: posting releases reserve once; tombstone and restore reverse both',()=>{
    expect(fixedCostPayment(rent,wallet)).toMatchObject({draftId:rent.id,walletId:wallet,type:'expense',amountMinor:95000,category:'Bills',note:'Rent'});
    const settled=fixedCostRows(settings,[payment],wallet);
