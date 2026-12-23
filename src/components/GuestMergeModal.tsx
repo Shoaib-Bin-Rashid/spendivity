@@ -439,6 +439,55 @@ export function GuestMergeModal({
               </>
             ) : (
               <>
+                {/* Non-conflicting device wallets: Import vs Leave Offline */}
+                {analysis.guestSummary.walletBalances
+                  .filter((wb) => !analysis.sameNameConflicts.some((c) => c.guestWallet.id === wb.id))
+                  .map((wb) => {
+                    const mode = activeDecisions?.sameNameMode[wb.id] ?? 'separate';
+                    return (
+                      <View
+                        key={wb.id}
+                        style={[
+                          styles.sectionBox,
+                          { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                        ]}
+                      >
+                        <Text style={{ color: theme.textPrimary, fontSize: 13.5, fontWeight: '700' }}>
+                          Device wallet: &quot;{wb.name}&quot; ({formatMinor(wb.balanceMinor, wb.currencyCode, { hideZeroDecimals: true })})
+                        </Text>
+                        <View style={styles.pillRow}>
+                          {([
+                            ['separate', 'Add to Account'],
+                            ['skip', 'Leave Offline'],
+                          ] as const).map(([val, label]) => (
+                            <Pressable
+                              key={val}
+                              accessibilityRole="button"
+                              onPress={() => setWalletMode(wb.id, val)}
+                              style={[
+                                styles.pill,
+                                {
+                                  backgroundColor: mode === val ? theme.accent : theme.surface,
+                                  borderColor: mode === val ? theme.accent : theme.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: mode === val ? '#FFFFFF' : theme.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: '700',
+                                }}
+                              >
+                                {label}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    );
+                  })}
+
                 {/* Same-name wallet choices */}
                 {analysis.sameNameConflicts.map((c) => {
                   const mode = activeDecisions?.sameNameMode[c.guestWallet.id] ?? 'separate';
@@ -461,6 +510,7 @@ export function GuestMergeModal({
                         {([
                           ['separate', 'Keep Separate'],
                           ['merge', 'Merge Into One'],
+                          ['skip', 'Leave Offline'],
                         ] as const).map(([val, label]) => (
                           <Pressable
                             key={val}

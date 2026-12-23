@@ -66,6 +66,15 @@ export const CATEGORY_COLOR_CHOICES = [
   '#64748B',
 ] as const;
 
+export function categoryColorLabel(hex:string):string{
+  const labels:Record<string,string>={'#10B981':'Emerald','#3B82F6':'Blue','#8B5CF6':'Violet','#F59E0B':'Amber','#EF4444':'Red','#64748B':'Slate'};
+  return 'Category color: '+(labels[hex]??hex);
+}
+export function categoryIconLabel(icon:string):string{
+  const label=icon.replace(/-outline$/,'').replace(/-/g,' ');
+  return 'Category icon: '+label.charAt(0).toUpperCase()+label.slice(1);
+}
+
 export interface CategoryMeta {
   readonly label: string;
   readonly fullTitle: string;
@@ -266,6 +275,13 @@ export const INCOME_CATEGORY_META: readonly CategoryMeta[] = [
     icon: 'pricetag-outline',
     color: '#F59E0B',
     subcategories: ['Selling Personal Items'],
+  },
+  {
+    label: 'Refund',
+    fullTitle: 'Refund',
+    icon: 'return-down-back-outline',
+    color: '#0D9488',
+    subcategories: [],
   },
   {
     label: 'Other Income',

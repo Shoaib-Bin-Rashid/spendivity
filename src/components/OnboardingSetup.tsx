@@ -313,7 +313,7 @@ export function OnboardingSetup() {
               <View style={[styles.logoMark, { backgroundColor: theme.accent }]}>
                 <Ionicons name="calculator" size={30} color="#FFFFFF" />
               </View>
-              <Text style={[styles.welcomeBrand, { color: theme.accent }]}>SPENDLY</Text>
+              <Text style={[styles.welcomeBrand, { color: theme.accent }]}>SPENDIVITY</Text>
               <Text style={[styles.welcomeTitle, { color: theme.textPrimary }]}>
                 Log every expense in 3 seconds.
               </Text>
@@ -360,7 +360,7 @@ export function OnboardingSetup() {
                   Set your starting budget
                 </Text>
                 <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                  Spendly divides your remaining balance by remaining days so you always see your safe daily pace.
+                  Spendivity divides your remaining balance by remaining days so you always see your safe daily pace.
                 </Text>
               </View>
 
@@ -516,7 +516,7 @@ export function OnboardingSetup() {
               <View style={styles.brandBlock}>
                 <Text style={[styles.title, { color: theme.textPrimary }]}>Welcome back</Text>
                 <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                  Sign in to restore your synced Spendly wallets and ledger on this device.
+                  Sign in to restore your synced Spendivity wallets and ledger on this device.
                 </Text>
               </View>
 

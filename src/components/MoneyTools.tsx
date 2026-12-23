@@ -2,7 +2,11 @@ import {dayInZone} from '@/domain/calendar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { getSyncMeta, setSyncMeta } from '@/data/sqlite';
-import { evaluatePost } from '@/domain/calculator';
+import { useCatalog } from '@/components/CategoryEditor';
+import { armGoalReminder, progressGoalReminder } from '@/domain/reminders';
+import { CustomReminders } from './CustomReminders';
+import { isReserved } from '@/domain/effects';
+import { selectRecentEligibleEntries } from '@/domain/rev7';
 import { formatMinor, isoTimestampToLocalDate, parseAmountToMinor } from '@/domain/money';
 import {
   advance,
@@ -12,6 +16,7 @@ import {
   settle,
   type Plan,
   type Rule,
+  makeTemplate, templateDraft, type TemplateDraft,
 } from '@/domain/planning';
 import { generateUuidV4, type Wallet } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
@@ -20,7 +25,7 @@ import { useSpendlyTheme } from '@/theme/tokens';
 interface ToolProps {
   section: 'Goals' | 'Templates' | 'Recurring payments' | 'Lend & Borrow';
   onClose: () => void;
-  onLoad: (expression: string) => void;
+  onLoad: (draft: TemplateDraft) => void;
 }
 
 const kinds = {
@@ -56,18 +61,28 @@ function amountOf(input: string, allowZero = false) {
 }
 
 export function MoneyTools(props: ToolProps) {
-  const { user, activeWallet } = useSpendly();
+  const { user, activeWallet, wallets } = useSpendly();
   const theme = useSpendlyTheme();
-  if (!activeWallet)
+  const [templateWalletId,setTemplateWalletId]=useState(activeWallet?.id);
+  const validWallets=wallets.filter(w=>!w.archived&&!w.deletedAt&&w.userId===(user?.id??null));
+  const chosen=props.section==='Templates'?(validWallets.find(w=>w.id===templateWalletId)??activeWallet):activeWallet;
+  if (!chosen)
     return <Text style={{ color: theme.textPrimary }}>Select a wallet first.</Text>;
   const storageKey = [
     'plans_v1',
     user?.id ?? 'guest',
-    activeWallet.id,
-    activeWallet.currencyCode,
+    chosen.id,
+    chosen.currencyCode,
     kinds[props.section],
   ].join('_');
-  return <Workspace key={storageKey} {...props} storageKey={storageKey} wallet={activeWallet} />;
+  return <View style={{gap:8}}>
+    {props.section==='Templates' && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+      {validWallets.map(w=><Pressable key={w.id} accessibilityRole="button" accessibilityState={{selected:w.id===chosen.id}} onPress={()=>setTemplateWalletId(w.id)}
+      style={{padding:10,borderRadius:10,backgroundColor:w.id===chosen.id?'#A4F2BF':theme.keyBg}}>
+      <Text style={{color:w.id===chosen.id?'#101713':theme.textPrimary,fontWeight:'600'}}>{w.name}</Text></Pressable>)}
+    </View>}
+    <Workspace key={storageKey} {...props} storageKey={storageKey} wallet={chosen} />
+  </View>;
 }
 
 function Workspace({
@@ -78,7 +93,7 @@ function Workspace({
   wallet,
 }: ToolProps & { storageKey: string; wallet: Wallet }) {
   const theme = useSpendlyTheme();
-  const { todayIso, addTransaction } = useSpendly();
+  const { todayIso, addTransaction, transactions, wallets } = useSpendly();
   const kind = kinds[section];
   const [rows, setRows] = useState<Plan[] | null>(null);
   const snapshot = useRef<string | null>(null);
@@ -95,6 +110,11 @@ function Workspace({
   const [incoming, setIncoming] = useState(false);
   const [monthly, setMonthly] = useState(true);
   const [payment, setPayment] = useState('');
+  const [templateFixed,setTemplateFixed]=useState(false);
+  const [goalThreshold,setGoalThreshold]=useState('');
+  const [editingReminder,setEditingReminder]=useState(false);
+  const [templateCategory,setTemplateCategory]=useState('');
+  const {expenseNames,incomeNames}=useCatalog();
   const [confirm, setConfirm] = useState('');
   const [paying, setPaying] = useState('');
 
@@ -125,7 +145,11 @@ function Workspace({
     setDate(row?.kind === 'rule' ? row.start : row && 'due' in row ? row.due : todayIso);
     setEnd(row?.kind === 'rule' ? row.end : '');
     setSaved(row?.kind === 'goal' ? decimal(row.saved) : '0');
-    setIncoming(row?.kind === 'rule' && row.direction === 'income');
+    setIncoming((row?.kind === 'rule' || row?.kind === 'template') && row.direction === 'income');
+    setTemplateFixed(row?.kind==='template' && row.amountMode!=='variable');
+    setTemplateCategory(row?.kind==='template'?row.category??'':'');
+    setGoalThreshold(row?.kind==='goal'&&row.reminder?decimal(row.reminder.threshold):'');
+    setEditingReminder(false);
     setMonthly(row?.kind !== 'rule' || row.frequency === 'monthly');
     setConfirm('');
     setPaying('');
@@ -182,19 +206,18 @@ function Workspace({
     const old = editing === 'new' ? null : editing;
     const id = old?.id ?? postId.current;
     if (kind === 'template') {
-      const result = evaluatePost(amount);
-      if (!result.ok) throw new Error('Enter a valid positive calculation.');
-      return replace({
-        id,
-        name,
-        kind,
-        expression: result.cleanedExpression,
-        amount: result.minor,
-      });
+      return replace(makeTemplate({id,name,fixed:templateFixed,expression:amount,category:templateCategory,
+        direction:incoming?'income':'expense'}));
     }
     const common = { id, name, amount: amountOf(amount) };
-    if (kind === 'goal')
-      return replace({ ...common, kind, due: date, saved: amountOf(saved, true) });
+    if (kind === 'goal') {
+      const nextSaved=amountOf(saved,true);
+      const prev=old?.kind==='goal'?old:undefined;
+      const reminder=editingReminder
+        ? (goalThreshold.trim()?armGoalReminder(amountOf(goalThreshold),nextSaved,common.amount):undefined)
+        : progressGoalReminder(prev?.reminder,prev?.saved??0,nextSaved,common.amount);
+      return replace({...common,kind,due:date,saved:nextSaved,reminder});
+    }
     if (kind === 'debt')
       return replace({
         ...common,
@@ -328,18 +351,92 @@ function Workspace({
           </View>
         );
       })()}
+      {/* SP-REC-01: Three newest eligible local Personal entries above Quick Templates */}
+      {kind === 'template' && !editing && (() => {
+        const recents = selectRecentEligibleEntries({
+          transactions,
+          wallets: wallets.filter(w=>w.userId===wallet.userId),
+          mode: 'expense',
+          limit: 3,
+        });
+        if (recents.length === 0) return null;
+        return (
+          <View style={{ gap: 6, marginBottom: 6 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 10.5, fontWeight: '700', letterSpacing: 0.5 }}>
+              RECENT ({recents.length}) · OPEN A DRAFT
+            </Text>
+            {recents.map((tx) => {
+              const w = wallets.find((item) => item.id === tx.walletId);
+              const amtStr = decimal(tx.amountMinor);
+              return (
+                <Pressable
+                  key={tx.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onLoad({expression:'',walletId:tx.walletId,category:tx.category,direction:'expense',note:tx.note});
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceElevated,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: theme.textPrimary, fontSize: 13.5, fontWeight: '700' }}>
+                      {tx.category || 'Expense'}{tx.note ? ` · ${tx.note}` : ''}
+                    </Text>
+                    <Text style={{ color: theme.textMuted, fontSize: 11.5 }}>
+                      {w?.name ?? 'Wallet'}
+                    </Text>
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={'Reuse amount '+amtStr}
+                    onPress={event=>{event.stopPropagation();onLoad({expression:amtStr,walletId:tx.walletId,category:tx.category,direction:'expense',note:tx.note});}}
+                    style={{backgroundColor:theme.keyBg,borderRadius:8,padding:8}}>
+                    <Text style={{ color: theme.expense, fontSize: 13.5, fontWeight: '800' }}>
+                      Reuse {formatMinor(tx.amountMinor, w?.currencyCode ?? wallet.currencyCode, { hideZeroDecimals: true })}
+                    </Text>
+                  </Pressable>
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      })()}
+      {kind==='goal'&&!editing&&<CustomReminders wallet={wallet}/>}
       {!rows ? (
         !error && <Text style={primary}>Loading…</Text>
       ) : editing ? (
         <>
           {field(kind === 'debt' ? 'Person alias' : 'Name', name, setName, 60)}
-          {field(
-            kind === 'template' ? 'Calculation' : kind === 'goal' ? 'Target' : 'Amount',
-            amount,
-            setAmount,
-            kind === 'template' ? 120 : 24,
-          )}
-          {kind === 'goal' && field('Saved so far', saved, setSaved)}
+          {kind==='template' ? <>
+            <Text style={secondary}>Choose the draft type and category for {wallet.name}.</Text>
+            <View style={group}>
+              {button('Expense',()=>{setIncoming(false);setTemplateCategory('');},!incoming,true)}
+              {button('Income',()=>{setIncoming(true);setTemplateCategory('');},incoming,true)}
+            </View>
+            <View style={group}>
+              {(incoming?incomeNames:expenseNames).filter(c=>!isReserved(c)).map(c=>
+                <React.Fragment key={c}>{button(c,()=>setTemplateCategory(c),templateCategory===c,true)}</React.Fragment>)}
+            </View>
+            <View style={group}>
+              {button('Variable amount',()=>setTemplateFixed(false),!templateFixed,true)}
+              {button('Fixed amount',()=>setTemplateFixed(true),templateFixed,true)}
+            </View>
+            {templateFixed ? field('Calculation',amount,setAmount,120) :
+              <Text style={secondary}>Amount stays blank when you use this template.</Text>}
+          </> : field(kind === 'goal' ? 'Target' : 'Amount',amount,setAmount,24)}
+          {kind === 'goal' && <>
+            {field('Saved so far', saved, setSaved)}
+            <Text style={secondary}>Optional reminder when saved reaches an amount. In-app only.</Text>
+            {editingReminder ? field('Reminder amount (blank cancels)',goalThreshold,setGoalThreshold) :
+              button(goalThreshold?'Edit / re-arm reminder':'Set amount reminder',()=>setEditingReminder(true))}
+          </>}
           {(kind === 'debt' || kind === 'rule') && (
             <View style={group}>
               {button(
@@ -404,19 +501,28 @@ function Workspace({
                 }}
               >
                 <Text style={{ ...primary, fontSize: 17, fontWeight: '600' }}>
-                  {row.name} · {money(row.amount)}
+                  {row.name} · {row.kind==='template'&&row.amountMode==='variable'?'Variable amount':money(row.amount)}
                 </Text>
                 {row.kind === 'goal' && (
-                  <Text style={secondary}>
-                    {money(row.saved)} saved ·{' '}
-                    {row.saved >= row.amount ? 'Reached' : money(row.amount - row.saved) + ' left'}{' '}
-                    · Due {row.due}
-                  </Text>
+                  <>
+                    <Text style={secondary}>
+                      {money(row.saved)} saved ·{' '}
+                      {row.saved >= row.amount ? 'Reached' : money(row.amount - row.saved) + ' left'}{' '}
+                      · Due {row.due}
+                    </Text>
+                    {row.reminder && <Text accessibilityRole={row.reminder.state==='fired'?'alert':undefined}
+                      style={{color:row.reminder.state==='fired'?theme.income:theme.textSecondary,fontWeight:'600'}}>
+                      {row.reminder.state==='fired'?'Reminder: savings threshold reached!':row.reminder.state==='armed'?'Reminder armed':'Reminder acknowledged'} · {money(row.reminder.threshold)}
+                    </Text>}
+                    {row.reminder?.state==='fired'&&button('Acknowledge reminder',()=>void write(()=>replace({...row,reminder:{threshold:row.reminder!.threshold,state:'acknowledged'}})))}
+                    {row.reminder&&button('Cancel reminder',()=>void write(()=>replace({...row,reminder:undefined})))}
+                  </>
                 )}
                 {row.kind === 'template' && (
                   <>
-                    <Text style={secondary}>{row.expression}</Text>
-                    {button('Load calculation', () => onLoad(row.expression))}
+                    <Text style={secondary}>{row.category??'Calculation'} · {wallet.name}{row.direction?' · '+row.direction:''}</Text>
+                    {button('Open draft', () => onLoad(templateDraft(row,wallet.id)))}
+                    {row.amountMode!=='variable'&&<Text style={secondary}>{row.expression} · editable</Text>}
                   </>
                 )}
                 {row.kind === 'rule' && (

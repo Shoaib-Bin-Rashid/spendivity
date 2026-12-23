@@ -6,6 +6,44 @@ import { z } from 'zod';
 import { parseAmountToMinor, isValidCalendarIsoDate, MAX_SAFE_MINOR } from './money';
 import { TransactionSchema, WalletSchema, type Transaction, type Wallet } from './types';
 
+// Bound restore work before schema validation allocates per-record results.
+export const BACKUP_MAX_CHARS = 16_000_000; // UTF-16 units, not bytes.
+export const BACKUP_MAX_TRANSACTIONS = 50_000;
+export const BACKUP_MAX_WALLETS = 1_000;
+export const BACKUP_MAX_PLAN_RECORDS = 50_000; // plans, payments and prior periods.
+export class BackupLimitError extends Error {
+  constructor() {
+    super('Backup is too large to validate safely on this device. No records were restored.');
+    this.name = 'BackupLimitError';
+  }
+}
+export function checkBackupTextSize(raw: string) {
+  if (raw.length > BACKUP_MAX_CHARS) throw new BackupLimitError();
+}
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
+function checkBackupRecordCounts(raw: unknown) {
+  const root = record(raw);
+  if (!root) return;
+  const { wallets, transactions, plans } = root;
+  if ((Array.isArray(wallets) && wallets.length > BACKUP_MAX_WALLETS) ||
+      (Array.isArray(transactions) && transactions.length > BACKUP_MAX_TRANSACTIONS) ||
+      (Array.isArray(plans) && plans.length > BACKUP_MAX_WALLETS)) throw new BackupLimitError();
+  let count = 0;
+  const add = (value: unknown) => {
+    if (!Array.isArray(value)) return [];
+    count += value.length;
+    if (count > BACKUP_MAX_PLAN_RECORDS) throw new BackupLimitError();
+    return value as unknown[];
+  };
+  if (Array.isArray(wallets)) for (const wallet of wallets) add(record(wallet)?.periods);
+  if (Array.isArray(plans)) for (const plan of plans) {
+    for (const item of add(record(plan)?.items)) add(record(item)?.payments);
+  }
+}
+
 const omitted = { userId: true, syncStatus: true, deletedAt: true } as const;
 const timestamp = z.iso.datetime({ offset: true });
 const calendar = z.string().refine(isValidCalendarIsoDate);
@@ -58,7 +96,10 @@ export function exportLedger(wallets: readonly Wallet[], transactions: readonly 
 }
 
 export function readLedger(raw: string, now = Date.now()) {
-  const parsed = ledger.parse(JSON.parse(raw));
+  checkBackupTextSize(raw);
+  const decoded: unknown = JSON.parse(raw);
+  checkBackupRecordCounts(decoded);
+  const parsed = ledger.parse(decoded);
   const guest = { userId: null, syncStatus: 'pending', deletedAt: null } as const;
   const wallets = parsed.wallets.map((w) => ({ ...w, ...guest }));
   const transactions = parsed.transactions.map((t) => ({ ...t, ...guest }));
@@ -96,6 +137,7 @@ export function readLedger(raw: string, now = Date.now()) {
 
 // Reporting CSV lacks stable transaction IDs. Never insert its rows as new money.
 export function previewCsv(input: string) {
+  checkBackupTextSize(input);
   const raw = input.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let fields: string[] = [],
@@ -103,6 +145,7 @@ export function previewCsv(input: string) {
     quoted = false,
     closed = false;
   for (let i = 0; i <= raw.length; i++) {
+    if (fields.length > 100 || value.length > 16_384) throw new BackupLimitError();
     const ch = raw[i] ?? '\n';
     if (quoted) {
       if (ch === '"') {
@@ -119,7 +162,10 @@ export function previewCsv(input: string) {
       value = '';
       closed = false;
       if (ch !== ',') {
-        if (fields.length > 1 || fields[0]) rows.push(fields);
+        if (fields.length > 1 || fields[0]) {
+          rows.push(fields);
+          if (rows.length > BACKUP_MAX_TRANSACTIONS + 1) throw new BackupLimitError();
+        }
         if (ch === '\r' && raw[i + 1] === '\n') i++;
         fields = [];
       }

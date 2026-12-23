@@ -2,10 +2,13 @@ import {checkLedgerTotals} from '@/domain/money';
 import {catalogKey,recategorize} from '@/domain/categories';
 import {additions,checkPlans,hasChanges,restoreKey,validateRollback,writePlans,type Bundle} from '@/domain/restore';
 import {mapGuestCopy} from './commit';
+import {csvCommitIntent,csvReceiptResult,checkCsvRevision,type CsvCommitResult} from './csvCommit';
+import type {CsvImportBatch} from '@/domain/csvImport';
 import type {PlanWrite} from './commit';
 import { z } from 'zod';
 import { TransactionSchema, WalletSchema, type Transaction, type Wallet } from '@/domain/types';
-import { checkDuplicate, validateGuestImport, validateDestination, verifyRetry } from './commit';
+import { checkDuplicate, validateGuestImport, validateDestination, verifyRetry, verifyTransferRetry } from './commit';
+import { assertTransferPair, linkedTransferRows, LINKED_TRANSFER_EDIT_MESSAGE, transferCompanionId, transferFeeDraftId } from '@/domain/transfer';
 
 export interface SyncVersionRef { id: string; updatedAt: string }
 type Table = 'wallets' | 'transactions';
@@ -128,8 +131,17 @@ export const upsertLocalTransaction = (tx: Transaction, expected?: string) => me
 async function checkWallets(db: IDBTransaction, tx: Transaction,historical=false) {
   if(!historical)await ensureTotals(db,tx);
   const wallets = db.objectStore('wallets');
-  validateDestination(tx, await read(wallets.get(tx.walletId)),
+  const source:Wallet|undefined=await read(wallets.get(tx.walletId));
+  validateDestination(tx, source,
     tx.transferWalletId ? await read(wallets.get(tx.transferWalletId)) : undefined,historical);
+  return source;
+}
+
+async function transferRowsInDb(db:IDBTransaction,row:Transaction){
+ const companionId=transferCompanionId(row);
+ if(!companionId)return [row];
+ const companion:Transaction|undefined=await read(db.objectStore('transactions').get(companionId));
+ return linkedTransferRows(row,companion);
 }
 
 export function commitTransaction(tx: Transaction, plan?:PlanWrite): Promise<Transaction> {
@@ -148,12 +160,57 @@ export function commitTransaction(tx: Transaction, plan?:PlanWrite): Promise<Tra
   });
 }
 
+/** Same reviewed-batch revision and receipt contract as SQLite. */
+export function commitCsvImport(batch:CsvImportBatch,owner:string|null):Promise<CsvCommitResult>{
+ const {key,value,rows,ids}=csvCommitIntent(batch,owner);
+ return run('readwrite',async db=>{
+   const meta=db.objectStore('meta'),txs=db.objectStore('transactions'),ws=db.objectStore('wallets');
+   const receipt:string|undefined=await read(meta.get(key));
+   const retry=csvReceiptResult(receipt,value,rows.length);
+   if(retry)return retry;
+   const wallets:Wallet[]=[];
+   const relevant=new Map<string,Transaction>();
+   for(const id of ids){
+     const wallet:Wallet|undefined=await read(ws.get(id));if(wallet)wallets.push(wallet);
+     const source:Transaction[]=await read(txs.index('wallet_date').getAll(IDBKeyRange.bound([id],[id,[]])));
+     const destination:Transaction[]=await read(txs.index('destination').getAll(id));
+     for(const row of [...source,...destination])if(row.userId===owner)relevant.set(row.id,row);
+   }
+   checkCsvRevision(batch,rows,wallets,[...relevant.values()]);
+   for(const row of rows)await read(txs.add(row));
+   await read(meta.add(value,key));
+   return {count:rows.length,alreadyCommitted:false};
+ });
+}
+
+/** IndexedDB write has the same atomicity and retry rules as native. */
+export function commitTransferTransaction(tx:Transaction,fee:Transaction|null):Promise<Transaction>{
+ assertTransferPair(tx,fee);
+ return run('readwrite',async db=>{
+   const store=db.objectStore('transactions');
+   const prior:Transaction|undefined=await read(store.get(tx.id));
+   const priorFee:Transaction|undefined=await read(store.get(transferFeeDraftId(tx.id)));
+   if(prior||priorFee)return verifyTransferRetry(prior,priorFee,tx,fee);
+   const source=await checkWallets(db,tx);
+   await read(store.add(tx));
+   if(fee){
+     const charged=await checkWallets(db,fee);
+     if(!source||!charged||source.currencyCode!==charged.currencyCode)throw Error('Fee wallet must match transfer currency.');
+     await read(store.add(fee));
+   }
+   return tx;
+ });
+}
+
 function update(table: Table, row: Transaction | Wallet, expected: string) {
   return run('readwrite', async db => {
     const store = db.objectStore(table);
     const previous: Transaction | Wallet | undefined = await read(store.get(row.id));
     if (!previous || previous.deletedAt || previous.updatedAt !== expected || previous.userId !== row.userId) return false;
-    if ('walletId' in row) await checkWallets(db, row);
+    if ('walletId' in row) {
+      if('walletId' in previous&&(await transferRowsInDb(db,previous)).length>1)throw Error(LINKED_TRANSFER_EDIT_MESSAGE);
+      await checkWallets(db,row);
+    }
     else {
       const wallets:Wallet[]=await read(store.getAll());
       if(row.archived&&!wallets.some(w=>w.userId===row.userId&&w.id!==row.id&&!w.archived&&!w.deletedAt))return false;
@@ -197,8 +254,13 @@ async function tombstone(id: string, timestamp: string, owner: string | null, re
     const store = db.objectStore('transactions');
     const row: Transaction | undefined = await read(store.get(id));
     if (!row || row.userId !== owner || Boolean(row.deletedAt) !== restore || (expected && row.updatedAt!==expected)) throw new Error('Entry already changed.');
-    if (restore) await checkWallets(db, {...row,deletedAt:null});
-    await read(store.put({ ...row, updatedAt: timestamp, deletedAt: restore ? null : timestamp, syncStatus: 'pending' }));
+    const rows=await transferRowsInDb(db,row);
+    if(rows.some(entry=>Boolean(entry.deletedAt)!==restore))throw Error('Linked transfer is out of sync. Refresh History.');
+    const updatedAt=rows.length>1?new Date(Math.max(Date.parse(timestamp),...rows.map(entry=>Date.parse(entry.updatedAt)+1))).toISOString():timestamp;
+    for(const entry of rows){
+      if(restore)await checkWallets(db,{...entry,deletedAt:null});
+      await read(store.put({...entry,updatedAt,deletedAt:restore?null:updatedAt,syncStatus:'pending'}));
+    }
   });
 }
 
@@ -297,6 +359,7 @@ export async function assignCategory(owner:string|null,selection:ReadonlyMap<str
    const store=db.objectStore('transactions');
    for(const [id,expected] of selection){
      const previous:Transaction|undefined=await read(store.get(id));
+     if(previous&&(await transferRowsInDb(db,previous)).length>1)throw Error(LINKED_TRANSFER_EDIT_MESSAGE);
      await read(store.put(recategorize(previous,owner,expected,name)));
    }
    if(catalog){

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Spendly",
+    "name": "Spendivity",
     "slug": "spendly",
     "version": "1.2.2",
     "orientation": "default",
@@ -48,7 +48,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow Spendly to unlock your ledger using Face ID or fingerprint."
+          "faceIDPermission": "Allow Spendivity to unlock your ledger using Face ID or fingerprint."
         }
       ],
       "expo-sharing",

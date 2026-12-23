@@ -56,8 +56,9 @@ export default function TabsLayout() {
           }}
         />
         <Stack.Screen name="history" options={{ title: 'History' }} />
+        <Stack.Screen name="groups" options={{ title: 'Groups' }} />
         <Stack.Screen name="wallets" options={{ title: 'Wallets' }} />
-        <Stack.Screen name="analytics" options={{ title: 'Insights' }} />
+        <Stack.Screen name="analytics" options={{ title: 'Dashboard' }} />
       </Stack>
       <GuestMergeModal />
     </DesktopShell>

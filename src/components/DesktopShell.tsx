@@ -17,7 +17,7 @@ interface NavItem {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
-  pathname: '/' | '/history' | '/wallets' | '/analytics';
+  pathname: '/' | '/history' | '/groups' | '/wallets' | '/analytics';
   section?: string;
   badge?: number;
 }
@@ -74,7 +74,6 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       pathname: '/history',
       badge: uncategorizedCount > 0 ? uncategorizedCount : undefined,
     },
-    { id: 'wallets', label: 'Wallets', icon: 'wallet-outline', activeIcon: 'wallet', pathname: '/wallets' },
     {
       id: 'insights',
       label: 'Dashboard',
@@ -83,6 +82,14 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       pathname: '/analytics',
       section: 'dashboard',
     },
+    {
+      id: 'groups',
+      label: 'Groups',
+      icon: 'people-outline',
+      activeIcon: 'people',
+      pathname: '/groups',
+    },
+    { id: 'wallets', label: 'Wallets', icon: 'wallet-outline', activeIcon: 'wallet', pathname: '/wallets' },
   ];
 
   const toolsNav: NavItem[] = [
@@ -219,7 +226,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
               <Ionicons name="wallet" size={18} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>Spendly</Text>
+              <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>Spendivity</Text>
               <View style={styles.syncRow}>
                 <View style={[styles.syncDot, { backgroundColor: syncDotColor }]} />
                 <Text numberOfLines={1} style={[styles.syncText, { color: theme.textMuted }]}>
@@ -270,7 +277,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
                   { backgroundColor: user ? theme.accent : theme.surfaceElevated },
                 ]}
               >
-                <Text style={{ color: user ? '#FFFFFF' : theme.textSecondary, fontSize: 12, fontWeight: '800' }}>
+                <Text style={{ color: user ? theme.onAccent : theme.textSecondary, fontSize: 12, fontWeight: '800' }}>
                   {(user?.email?.[0] ?? 'G').toUpperCase()}
                 </Text>
               </View>

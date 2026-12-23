@@ -8,7 +8,7 @@ import { useSpendlyTheme } from '../src/theme/tokens';
 const SECTIONS = [
   {
     title: '1. Offline-First & Zero Ads',
-    body: 'Spendly works completely offline by default with zero advertisements, zero ad trackers, and zero data selling. Your financial records belong strictly to you.',
+    body: 'Spendivity works completely offline by default with zero advertisements, zero ad trackers, and zero data selling. Your financial records belong strictly to you.',
   },
   {
     title: '2. Local Guest Storage',
@@ -16,15 +16,15 @@ const SECTIONS = [
   },
   {
     title: '3. Optional Cloud Sync',
-    body: 'If you sign in with Google or Email/Password, Spendly stores your account email and synced ledger records in Supabase over encrypted HTTPS/TLS. Every row is protected by PostgreSQL Row Level Security (RLS) so only your account can read or modify your data.',
+    body: 'If you sign in with Google or Email/Password, Spendivity stores your account email and synced ledger records in Supabase over encrypted HTTPS/TLS. Every row is protected by PostgreSQL Row Level Security (RLS) so only your account can read or modify your data.',
   },
   {
     title: '4. Biometrics & Device Privacy',
-    body: 'Fingerprint and Face ID unlock are handled solely by your operating system. Spendly never reads, stores, or transmits biometric data, SMS messages, contacts, call logs, or GPS location.',
+    body: 'Fingerprint and Face ID unlock are handled solely by your operating system. Spendivity never reads, stores, or transmits biometric data, SMS messages, contacts, call logs, or GPS location.',
   },
   {
     title: '5. Export & Permanent Deletion',
-    body: 'You can export all your records as CSV or JSON anytime from Export data. You can permanently delete your cloud account and synced cloud records anytime from Account & Sync -> Delete cloud account (verified with an email code and typing DELETE). Local offline copies stay on your device until you clear app data or uninstall Spendly.',
+    body: 'You can export all your records as CSV or JSON anytime from Export data. You can permanently delete your cloud account and synced cloud records anytime from Account & Sync -> Delete cloud account (verified with an email code and typing DELETE). Local offline copies stay on your device until you clear app data or uninstall Spendivity.',
   },
   {
     title: '6. Contact',
@@ -50,7 +50,7 @@ export default function PrivacyScreen() {
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={[styles.meta, { color: theme.textMuted }]}>
-          Spendly · Effective December 20, 2026
+          Spendivity · Effective December 20, 2026
         </Text>
         {SECTIONS.map((item) => (
           <View

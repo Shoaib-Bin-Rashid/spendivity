@@ -1,13 +1,14 @@
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
-import { syncHomeWidget } from '@/data/widgetBridge';
 import { dayInZone, localDay } from '@/domain/calendar';
 import { isReserved } from '@/domain/effects';
 import { computeWalletMetrics } from '@/domain/ledger';
+import { walletCashWithReserves } from '@/domain/fixedCosts';
+import type { ReserveObligation } from '@/domain/rev7';
 import { formatMinor } from '@/domain/money';
 import { WALLET_KIND_LABELS } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
-import { resolveWalletColor } from '@/theme/walletColors';
+import { resolveAppearanceWalletColor } from '@/theme/walletColors';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -34,8 +35,10 @@ export const WalletRail = React.memo(function WalletRail({
   open,
   lock,
   disabled,
+  fixedObligations,
 }: {
   width: number;
+  fixedObligations:ReadonlyMap<string,readonly ReserveObligation[]>;
   open: () => void;
   lock: (busy: boolean) => void;
   disabled: boolean;
@@ -98,9 +101,10 @@ export const WalletRail = React.memo(function WalletRail({
         if (tx.type === 'income') monthIncomeMinor += tx.amountMinor;
       }
 
-      return { metrics, monthExpenseMinor, monthIncomeMinor };
+      const cash=walletCashWithReserves(metrics.balanceMinor,metrics.remainingDays,metrics.isPeriodEnded,fixedObligations.get(w.id)??[]);
+      return { metrics, cash, monthExpenseMinor, monthIncomeMinor };
     });
-  }, [wallets, transactions, todayIso]);
+  }, [wallets, transactions, todayIso,fixedObligations]);
 
   useEffect(() => {
     lock(false);
@@ -120,62 +124,7 @@ export const WalletRail = React.memo(function WalletRail({
   const globalShowRight = showAvgBudget !== false;
   const globalShowDate = showEndDate !== false;
 
-  useEffect(() => {
-    const w = wallets[selected];
-    const entry = walletStats[selected];
-    if (!w || !entry) return;
-    const { metrics: m, monthExpenseMinor, monthIncomeMinor } = entry;
-    const fmt = (n: number) =>
-      mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
-    const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
-    const badgeText = cfg.hasBudgetEnd
-      ? m.isPeriodEnded
-        ? 'Ended'
-        : `${m.remainingDays}d left`
-      : cfg.accountNumber.trim()
-        ? formatCompactAccount(cfg.accountNumber)
-        : WALLET_KIND_LABELS[w.kind];
-    const leftLabel =
-      cfg.leftStat === 'spent_month'
-        ? 'SPENT MONTH'
-        : bn
-          ? 'AJKER KHOROCH'
-          : 'SPENT TODAY';
-    const leftValue =
-      cfg.leftStat === 'none'
-        ? '—'
-        : cfg.leftStat === 'spent_month'
-          ? fmt(monthExpenseMinor)
-          : fmt(m.todayExpenseMinor);
-    const rightLabel =
-      cfg.rightStat === 'month_income'
-        ? 'MONTH INCOME'
-        : m.balanceMinor < 0
-          ? 'SHORTFALL'
-          : m.isPeriodEnded
-            ? 'BUDGET'
-            : 'DAILY BUDGET';
-    const rightValue =
-      cfg.rightStat === 'none' || (cfg.rightStat === 'daily_budget' && !cfg.hasBudgetEnd)
-        ? '—'
-        : cfg.rightStat === 'month_income'
-          ? fmt(monthIncomeMinor)
-          : m.balanceMinor < 0
-            ? fmt(-m.balanceMinor)
-            : m.isPeriodEnded
-              ? 'Renew'
-              : fmt(m.avgDailyBudgetLeftMinor);
 
-    syncHomeWidget({
-      walletName: w.name,
-      balanceText: fmt(m.balanceMinor),
-      badgeText,
-      leftLabel,
-      leftValue,
-      rightLabel,
-      rightValue,
-    });
-  }, [wallets, selected, walletStats, mask, walletConfigs, bn]);
 
   return (
     <View>
@@ -202,11 +151,11 @@ export const WalletRail = React.memo(function WalletRail({
         {wallets.map((w, i) => {
           const entry = walletStats[i];
           if (!entry) return null;
-          const { metrics: m, monthExpenseMinor, monthIncomeMinor } = entry;
+          const { metrics: m, cash, monthExpenseMinor, monthIncomeMinor } = entry;
           const fmt = (n: number) =>
             mask ? '••••' : formatMinor(n, w.currencyCode, { hideZeroDecimals: true });
           const current = i === selected;
-          const wColor = resolveWalletColor(w.id, w.kind, walletColors, i);
+          const wColor = resolveAppearanceWalletColor(w.id, w.kind, walletColors, i,theme);
           const cfg = resolveWalletCardConfig(w.id, w.kind, walletConfigs);
 
           const ink = current ? wColor.ink : inactiveInk;
@@ -242,7 +191,7 @@ export const WalletRail = React.memo(function WalletRail({
           const rightLabel =
             cfg.rightStat === 'month_income'
               ? 'MONTH INCOME'
-              : m.balanceMinor < 0
+              : cash.usableCashMinor < 0
                 ? 'SHORTFALL'
                 : m.isPeriodEnded
                   ? 'BUDGET'
@@ -252,11 +201,11 @@ export const WalletRail = React.memo(function WalletRail({
           const rightValue =
             cfg.rightStat === 'month_income'
               ? fmt(monthIncomeMinor)
-              : m.balanceMinor < 0
-                ? fmt(-m.balanceMinor)
+              : cash.usableCashMinor < 0
+                ? fmt(-cash.usableCashMinor)
                 : m.isPeriodEnded
                   ? 'Renew'
-                  : fmt(m.avgDailyBudgetLeftMinor);
+                  : fmt(cash.showSecondaryLine?cash.dailyBudgetMinor:m.avgDailyBudgetLeftMinor);
 
           return (
             <Pressable
@@ -271,6 +220,7 @@ export const WalletRail = React.memo(function WalletRail({
                 styles.card,
                 {
                   width: size,
+                  borderRadius:theme.walletRadius,
                   opacity: pressed ? 0.93 : 1,
                   backgroundColor: current
                     ? wColor.cardBg
@@ -296,6 +246,14 @@ export const WalletRail = React.memo(function WalletRail({
                 <Text numberOfLines={1} style={[styles.walletName, { color: ink }]}>
                   {w.name}
                 </Text>
+                {current ? (
+                  <Ionicons
+                    name="chevron-down"
+                    size={15}
+                    color={ink}
+                    style={{ marginLeft: -2, opacity: 0.75 }}
+                  />
+                ) : null}
 
                 <Pressable
                   accessibilityRole="button"
@@ -322,14 +280,20 @@ export const WalletRail = React.memo(function WalletRail({
               </View>
 
               {/* Center: Balance Figure */}
-              <Text
-                testID={'balance-' + i}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={[styles.balance, { color: ink }]}
-              >
-                {fmt(m.balanceMinor)}
-              </Text>
+              {cash.showSecondaryLine ? (
+                <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+                  <View style={{flex:1.35,minWidth:0}}>
+                    <Text style={[styles.statLabel,{color:subInk}]}>Cash</Text>
+                    <Text testID={'balance-'+i} numberOfLines={1} adjustsFontSizeToFit style={[styles.balance,{color:ink,fontSize:30}]}>{fmt(m.balanceMinor)}</Text>
+                  </View>
+                  <View style={{flex:1,minWidth:0}}>
+                    <Text style={[styles.statLabel,{color:subInk}]}>Usable Cash</Text>
+                    <Text testID={'usable-balance-'+i} numberOfLines={1} adjustsFontSizeToFit style={[styles.balance,{color:cash.usableCashMinor<0?'#D92D20':ink,fontSize:22}]}>{fmt(cash.usableCashMinor)}</Text>
+                  </View>
+                </View>
+              ):(
+                <Text testID={'balance-'+i} numberOfLines={1} adjustsFontSizeToFit style={[styles.balance,{color:ink}]}>{fmt(m.balanceMinor)}</Text>
+              )}
 
               {/* Bottom: Per-Wallet Configurable 2-Column Strip */}
               {showStatsRow ? (
@@ -356,7 +320,7 @@ export const WalletRail = React.memo(function WalletRail({
                           styles.statValue,
                           {
                             color:
-                              cfg.rightStat === 'daily_budget' && m.balanceMinor < 0
+                              cfg.rightStat === 'daily_budget' && cash.usableCashMinor < 0
                                 ? '#D92D20'
                                 : ink,
                           },
@@ -380,7 +344,7 @@ export const WalletRail = React.memo(function WalletRail({
           style={styles.dotsRow}
         >
           {wallets.map((w, i) => {
-            const wColor = resolveWalletColor(w.id, w.kind, walletColors, i);
+            const wColor = resolveAppearanceWalletColor(w.id, w.kind, walletColors, i,theme);
             return (
               <Pressable
                 key={w.id}

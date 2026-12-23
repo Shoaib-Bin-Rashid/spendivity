@@ -226,4 +226,54 @@ describe('guestMerge — returning-user guest vs cloud conflict protection', () 
     );
     expect(sig1).not.toBe(sig2);
   });
+
+  it('reconciles 3 device wallets individually: merge Cash, add Travel separately, and leave Pocket offline', () => {
+    const cloudCash = makeWallet('w-c-cash', 'Cash', 'user-1');
+    const guestCash = makeWallet('w-g-cash', 'Cash', null);
+    const guestTravel = makeWallet('w-g-travel', 'Travel', null);
+    const guestPocket = makeWallet('w-g-pocket', 'Pocket', null);
+
+    const cloudTxs = [
+      makeTx('c-open', 'w-c-cash', 'income', 500000, 'Opening Balance', '2026-12-01'),
+      makeTx('c-e1', 'w-c-cash', 'expense', 30000, 'Food', '2026-12-10'),
+    ];
+    const guestTxs = [
+      makeTx('g-open', 'w-g-cash', 'income', 500000, 'Opening Balance', '2026-12-18'),
+      makeTx('g-e1', 'w-g-cash', 'expense', 20000, 'Transport', '2026-12-19'),
+      makeTx('g-t1', 'w-g-travel', 'income', 90000, 'Opening Balance', '2026-12-18'),
+      makeTx('g-p1', 'w-g-pocket', 'income', 15000, 'Opening Balance', '2026-12-18'),
+    ];
+
+    const analysis = analyzeGuestCloudConflict(
+      [guestCash, guestTravel, guestPocket],
+      guestTxs,
+      [cloudCash],
+      cloudTxs
+    );
+
+    const plan = buildGuestMergePlan(
+      [guestCash, guestTravel, guestPocket],
+      guestTxs,
+      [cloudCash],
+      cloudTxs,
+      analysis,
+      {
+        sameNameMode: {
+          'w-g-cash': 'merge',
+          'w-g-travel': 'separate',
+          'w-g-pocket': 'skip',
+        },
+        openingChoice: { 'w-g-cash': 'keep_cloud' },
+        skipGuestTxIds: new Set(),
+      }
+    );
+
+    // Travel imported, Pocket left offline (and its transactions excluded!)
+    expect(plan.walletsToImport.map((w) => w.name)).toEqual(['Travel']);
+    expect(plan.transactionsToImport.map((t) => t.id).sort()).toEqual(['g-e1', 'g-t1']);
+    expect(plan.previewWallets.map((w) => [w.name, w.finalBalanceMinor])).toEqual([
+      ['Cash', 450000],
+      ['Travel', 90000],
+    ]);
+  });
 });

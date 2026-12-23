@@ -60,8 +60,8 @@ const WIDGET_CTA_XML = `<?xml version="1.0" encoding="utf-8"?>
 
 const WIDGET_COLORS_LIGHT_XML = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="spendly_widget_name">Spendly Balance</string>
-    <string name="spendly_widget_desc">View your active wallet balance, daily spend, and budget at a glance.</string>
+    <string name="spendly_widget_name">Spendivity Quick Log</string>
+    <string name="spendly_widget_desc">Open the calculator to record a transaction. Wallet amounts stay private.</string>
     <color name="spendly_widget_ink">#0B291E</color>
     <color name="spendly_widget_subink">#35604E</color>
     <color name="spendly_widget_divider">#1F0B291E</color>
@@ -101,7 +101,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Cash"
+            android:text="Spendivity"
             android:textColor="@color/spendly_widget_ink"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -117,7 +117,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
             android:paddingRight="9dp"
             android:paddingTop="3dp"
             android:paddingBottom="3dp"
-            android:text="Spendly"
+            android:text="Private"
             android:textColor="@color/spendly_widget_subink"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -130,7 +130,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Tk 0"
+        android:text="••••"
         android:textColor="@color/spendly_widget_ink"
         android:textSize="26sp"
         android:textStyle="bold" />
@@ -172,7 +172,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tk 0"
+                android:text="••••"
                 android:textColor="@color/spendly_widget_ink"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -201,7 +201,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tk 0"
+                android:text="••••"
                 android:textColor="@color/spendly_widget_ink"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -224,7 +224,7 @@ const WIDGET_LAYOUT_XML = `<?xml version="1.0" encoding="utf-8"?>
 </LinearLayout>
 `;
 
-function widgetProviderKt(pkg) {
+function widgetProviderKt(pkg, scheme) {
   return `package ${pkg}
 
 import android.app.PendingIntent
@@ -233,6 +233,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.RemoteViews
 
 class SpendlyWidgetProvider : AppWidgetProvider() {
@@ -263,13 +264,15 @@ class SpendlyWidgetProvider : AppWidgetProvider() {
       appWidgetId: Int
     ) {
       val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      val walletName = prefs.getString("walletName", "Cash") ?: "Cash"
-      val balanceText = prefs.getString("balanceText", "Open Spendly") ?: "Open Spendly"
-      val badgeText = prefs.getString("badgeText", "Spendly") ?: "Spendly"
-      val leftLabel = prefs.getString("leftLabel", "SPENT TODAY") ?: "SPENT TODAY"
-      val leftValue = prefs.getString("leftValue", "—") ?: "—"
-      val rightLabel = prefs.getString("rightLabel", "DAILY BUDGET") ?: "DAILY BUDGET"
-      val rightValue = prefs.getString("rightValue", "—") ?: "—"
+      // Never read a legacy private snapshot from launcher-accessible cached views.
+      prefs.edit().clear().apply()
+      val walletName = "Spendivity"
+      val balanceText = "••••"
+      val badgeText = "Private"
+      val leftLabel = "SPENT TODAY"
+      val leftValue = "••••"
+      val rightLabel = "DAILY BUDGET"
+      val rightValue = "••••"
 
       val views = RemoteViews(context.packageName, R.layout.spendly_widget)
       views.setTextViewText(R.id.widget_wallet_name, walletName)
@@ -289,8 +292,18 @@ class SpendlyWidgetProvider : AppWidgetProvider() {
         launchIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
+      // Distinct root route for quick Log. Existing calculator preserves its draft
+      // and active wallet. No amount or transaction action travels in this intent.
+      val logIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${scheme}:///?quickLog=1"), context, MainActivity::class.java)
+      logIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      val logPending = PendingIntent.getActivity(
+        context,
+        1,
+        logIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
       views.setOnClickPendingIntent(R.id.spendly_widget_root, pending)
-      views.setOnClickPendingIntent(R.id.widget_log_btn, pending)
+      views.setOnClickPendingIntent(R.id.widget_log_btn, logPending)
 
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
@@ -324,15 +337,8 @@ class SpendlyWidgetModule(
     rightValue: String
   ) {
     val prefs = reactCtx.getSharedPreferences(SpendlyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit()
-      .putString("walletName", walletName)
-      .putString("balanceText", balanceText)
-      .putString("badgeText", badgeText)
-      .putString("leftLabel", leftLabel)
-      .putString("leftValue", leftValue)
-      .putString("rightLabel", rightLabel)
-      .putString("rightValue", rightValue)
-      .apply()
+    // Keep the bridge signature compatible with existing JS, but discard all values.
+    prefs.edit().clear().apply()
     SpendlyWidgetProvider.refreshAll(reactCtx)
   }
 }
@@ -364,6 +370,9 @@ function writeFileEnsureDir(filePath, content) {
 
 module.exports = function withSpendlyWidget(config) {
   const pkg = config.android?.package || 'com.shoaib.spendly';
+  const configuredScheme = Array.isArray(config.scheme) ? config.scheme[0] : config.scheme;
+  const scheme = typeof configuredScheme === 'string' && /^[a-zA-Z][a-zA-Z0-9+.-]*$/.test(configuredScheme)
+    ? configuredScheme : 'spendly';
 
   // 1. Register AppWidgetProvider receiver in AndroidManifest.xml
   config = withAndroidManifest(config, (cfg) => {
@@ -435,7 +444,7 @@ module.exports = function withSpendlyWidget(config) {
       writeFileEnsureDir(path.join(resDir, 'values', 'spendly_widget.xml'), WIDGET_COLORS_LIGHT_XML);
       writeFileEnsureDir(path.join(resDir, 'values-night', 'spendly_widget.xml'), WIDGET_COLORS_DARK_XML);
 
-      writeFileEnsureDir(path.join(javaDir, 'SpendlyWidgetProvider.kt'), widgetProviderKt(pkg));
+      writeFileEnsureDir(path.join(javaDir, 'SpendlyWidgetProvider.kt'), widgetProviderKt(pkg, scheme));
       writeFileEnsureDir(path.join(javaDir, 'SpendlyWidgetModule.kt'), widgetModuleKt(pkg));
       writeFileEnsureDir(path.join(javaDir, 'SpendlyWidgetPackage.kt'), widgetPackageKt(pkg));
 

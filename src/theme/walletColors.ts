@@ -1,4 +1,5 @@
 import type { WalletKind } from '@/domain/types';
+import {blendColor,readableInk,type SpendlyPalette} from './tokens';
 
 export const WALLET_COLOR_IDS = ['mint', 'sky', 'lavender', 'amber', 'rose', 'slate'] as const;
 export type WalletColorId = (typeof WALLET_COLOR_IDS)[number];
@@ -124,4 +125,14 @@ export function resolveWalletColor(
   const picked = overrides?.[walletId];
   const id = picked && picked in WALLET_COLOR_THEMES ? picked : defaultColorForWalletKind(kind, index);
   return WALLET_COLOR_THEMES[id];
+}
+
+/** Preserve explicit wallet overrides and semantic bank/mobile wallet colors.
+ * Only uncustomized Cash/Main follows the selected app palette. */
+export function resolveAppearanceWalletColor(walletId:string,kind:WalletKind,overrides:Readonly<Record<string,WalletColorId>>|undefined,index:number,theme:SpendlyPalette):WalletColorTheme{
+ const base=resolveWalletColor(walletId,kind,overrides,index);
+ if(overrides?.[walletId]||theme.appearance.paletteId==='signature_emerald'||(kind!=='cash'&&kind!=='main'))return base;
+ const cardBg=theme.walletBg,ink=readableInk(cardBg);
+ return {...base,cardBg,ink,mutedInk:blendColor(ink,cardBg,0.20),divider:blendColor(cardBg,ink,0.14),
+  pillBg:blendColor(cardBg,ink,0.09),pillText:ink,dotLight:theme.accent,dotDark:theme.accent,swatch:theme.accent};
 }

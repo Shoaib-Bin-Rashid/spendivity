@@ -16,6 +16,8 @@ import { AppState, Platform, Pressable, Text, View } from 'react-native';
 import { signInWithSupabaseOAuth, type OAuthProvider } from '@/data/oauth';
 import {
   commitTransaction,
+  commitTransferTransaction,
+  commitCsvImport,
   countPendingRecords,
   createWalletAtomically,
   getSyncMeta,
@@ -41,7 +43,11 @@ import {
   type Wallet,
   type WalletKind,
 } from '@/domain/types';
+import { buildTransferFee } from '@/domain/transfer';
+import type {CsvImportBatch} from '@/domain/csvImport';
+import type {CsvCommitResult} from '@/data/csvCommit';
 import { ThemePreferenceContext, type ThemePreference } from '@/theme/tokens';
+import {APPEARANCE_STORAGE_KEY,DEFAULT_APPEARANCE,encodeAppearance,parseAppearance,type AppearancePreference} from '@/theme/appearance';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'error';
 
@@ -64,6 +70,7 @@ export interface AddTransactionInput {
   category?: string;
   note?: string;
   transferWalletId?: string | null;
+  transferFee?: { walletId: string; amountMinor: number; expression: string | null };
   occurredAt?: string;
 }
 
@@ -110,6 +117,7 @@ interface SpendlyContextValue {
   updateWalletDuration: (walletId: string, startIso: string, endIso: string) => Promise<void>;
   deleteWallet: (walletId: string) => Promise<void>;
   addTransaction: (input: AddTransactionInput) => Promise<Transaction>;
+  importReviewedCsv: (batch:CsvImportBatch) => Promise<CsvCommitResult>;
   updateTransaction: (id: string, input: UpdateTransactionInput) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   undoDeleteTransaction: (id: string) => Promise<void>;
@@ -145,6 +153,11 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [themePref, setThemePrefState] = useState<ThemePreference>('system');
+  const [appearance,setAppearanceState]=useState<AppearancePreference>(DEFAULT_APPEARANCE);
+  const setAppearance=useCallback(async(next:AppearancePreference)=>{
+    await setSyncMeta(APPEARANCE_STORAGE_KEY,encodeAppearance(next));
+    setAppearanceState(next);
+  },[]);
 
   const setThemePref = useCallback((next: ThemePreference) => {
     setThemePrefState(next);
@@ -165,6 +178,7 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
   const syncingRef = useRef<string | null>(null);
   const syncQueuedRef = useRef(false);
   const authEpochRef = useRef(0);
+  const authenticatedOwner = useRef<string|null|undefined>(undefined);
 
   const reloadLocal = useCallback(async () => {
     const epoch = authEpochRef.current;
@@ -244,6 +258,7 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
     const accept = (next: User | null) => {
       if (!mounted) return;
       const nextId = next?.id ?? null;
+      authenticatedOwner.current = nextId;
       if (current !== nextId) {
         current = nextId;
         retryCount.current = 0;
@@ -276,12 +291,13 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
     if (!sessionReady) return;
     let mounted = true;
     const bootstrap = async () => {
-      const [theme, selected, onboarded, existing] = await Promise.all([
+      const [theme, selected, onboarded, existing,appearanceRaw] = await Promise.all([
         getSyncMeta('ui_theme'), getSyncMeta('active_wallet_' + partition),
-        getSyncMeta('onboarding_' + partition), listLocalWallets(owner),
+        getSyncMeta('onboarding_' + partition), listLocalWallets(owner),getSyncMeta(APPEARANCE_STORAGE_KEY),
       ]);
       if (!mounted) return;
       if (theme === 'system' || theme === 'dark' || theme === 'light') setThemePrefState(theme);
+      setAppearanceState(parseAppearance(appearanceRaw));
       selectWallet(selected);
       setOnboardingDoneFlag(onboarded === '1' || existing.length > 0);
       await reloadLocal();
@@ -342,6 +358,14 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
       void runSyncForUser(user.id);
     }
   }, [user, runSyncForUser]);
+
+  const importReviewedCsv=useCallback(async(batch:CsvImportBatch)=>{
+    if(authenticatedOwner.current!==owner||batch.owner!==owner||!ready)throw Error('Account changed. Reopen the import.');
+    const epoch=authEpochRef.current;
+    const result=await commitCsvImport(batch,owner);
+    if(epoch===authEpochRef.current){await reloadLocal();triggerBackgroundSync();}
+    return result;
+  },[owner,ready,reloadLocal,triggerBackgroundSync]);
 
   const createWallet = useCallback(
     async (input: CreateWalletInput): Promise<Wallet> => {
@@ -513,7 +537,24 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
       });
 
       if(input.plan && !input.plan.key.startsWith(['plans','v1',user?.id??'guest',source.id,source.currencyCode,''].join('_'))) throw new Error('Plan owner mismatch.');
-      const saved = await commitTransaction(tx,input.plan);
+      let saved:Transaction;
+      if(tx.type==='transfer'){
+        if(input.plan)throw Error('A transfer cannot update a separate plan.');
+        const target=wallets.find(w=>w.id===tx.transferWalletId);
+        if(!target||source.archived||target.archived)throw Error('Choose active wallets.');
+        checkDate(tx.occurredAt,target);
+        let fee:Transaction|null=null;
+        if(input.transferFee){
+          const feeWallet=wallets.find(w=>w.id===input.transferFee?.walletId);
+          if(!feeWallet)throw Error('Choose an active fee wallet.');
+          checkDate(tx.occurredAt,feeWallet);
+          fee={...buildTransferFee(tx,source,target,feeWallet,input.transferFee.amountMinor,input.transferFee.expression),effectiveDate:dayInZone(tx.occurredAt,feeWallet.timeZone)};
+        }
+        saved=await commitTransferTransaction(tx,fee);
+      }else{
+        if(input.transferFee)throw Error('Only transfers can include a charge.');
+        saved=await commitTransaction(tx,input.plan);
+      }
       await reloadLocal();
       triggerBackgroundSync();
       return saved;
@@ -658,6 +699,7 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
       updateWalletDuration,
       deleteWallet,
       addTransaction,
+      importReviewedCsv,
       updateTransaction,
       deleteTransaction,
       undoDeleteTransaction,
@@ -688,6 +730,7 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
       updateWalletDuration,
       deleteWallet,
       addTransaction,
+      importReviewedCsv,
       updateTransaction,
       deleteTransaction,
       undoDeleteTransaction,
@@ -702,8 +745,8 @@ export function SpendlyProvider({ children }: { children: React.ReactNode }) {
   );
 
   const themeCtxValue = useMemo(
-    () => ({ preference: themePref, setPreference: setThemePref }),
-    [themePref, setThemePref]
+    () => ({ preference: themePref, setPreference: setThemePref,appearance,setAppearance }),
+    [themePref, setThemePref,appearance,setAppearance]
   );
 
   if (loadFailed) {

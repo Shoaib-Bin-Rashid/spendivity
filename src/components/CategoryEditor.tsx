@@ -3,6 +3,8 @@ import {
   availableCategories,
   category,
   CATEGORY_COLOR_CHOICES,
+  categoryColorLabel,
+  categoryIconLabel,
   CATEGORY_ICON_CHOICES,
   catalogKey,
   EMPTY_CATALOG,
@@ -279,7 +281,7 @@ export function CategoryEditor() {
             >
               <Text
                 style={{
-                  color: active ? '#FFFFFF' : t.textSecondary,
+                  color: active ? t.onAccent : t.textSecondary,
                   fontSize: 13,
                   fontWeight: '700',
                 }}
@@ -339,6 +341,9 @@ export function CategoryEditor() {
             <Pressable
               key={c}
               accessibilityRole="button"
+              accessibilityLabel={c+(isArchived?' · hidden':'')+(pinned?' · pinned':'')}
+              accessibilityState={{selected:isSel}}
+              aria-pressed={isSel}
               onPress={() => {
                 const nextSel = isSel ? '' : c;
                 pick(nextSel);
@@ -364,7 +369,7 @@ export function CategoryEditor() {
               />
               <Text
                 style={{
-                  color: isSel ? '#FFFFFF' : t.textPrimary,
+                  color: isSel ? t.onAccent : t.textPrimary,
                   fontSize: 12.5,
                   fontWeight: '600',
                 }}
@@ -414,6 +419,8 @@ export function CategoryEditor() {
 
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Icon and color"
+              accessibilityState={{expanded:showStylePicker}}
               onPress={() => setShowStylePicker((v) => !v)}
               style={{
                 flexDirection: 'row',
@@ -465,6 +472,10 @@ export function CategoryEditor() {
                 {CATEGORY_COLOR_CHOICES.map((hex) => (
                   <Pressable
                     key={hex}
+                    accessibilityRole="button"
+                    accessibilityLabel={categoryColorLabel(hex)}
+                    accessibilityState={{selected:selectedStyle?.color===hex}}
+                    aria-pressed={selectedStyle?.color===hex}
                     onPress={() => void updateStyle({ color: hex })}
                     style={{
                       width: 28,
@@ -483,6 +494,10 @@ export function CategoryEditor() {
                   return (
                     <Pressable
                       key={ic}
+                      accessibilityRole="button"
+                      accessibilityLabel={categoryIconLabel(ic)}
+                      accessibilityState={{selected:active}}
+                      aria-pressed={active}
                       onPress={() => void updateStyle({ icon: ic })}
                       style={{
                         width: 34,
@@ -496,7 +511,7 @@ export function CategoryEditor() {
                       <Ionicons
                         name={ic as keyof typeof Ionicons.glyphMap}
                         size={17}
-                        color={active ? '#FFFFFF' : t.textPrimary}
+                        color={active ? t.onAccent : t.textPrimary}
                       />
                     </Pressable>
                   );
@@ -516,6 +531,8 @@ export function CategoryEditor() {
                 return (
                   <Pressable
                     key={sub}
+                    accessibilityRole={isCustomSub?'button':undefined}
+                    accessibilityLabel={isCustomSub?'Remove subcategory '+sub:sub}
                     disabled={!isCustomSub}
                     onPress={() => void removeCustomSub(sub)}
                     style={{
@@ -536,6 +553,7 @@ export function CategoryEditor() {
             </View>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <TextInput
+                accessibilityLabel="Add subcategory"
                 value={subInput}
                 onChangeText={setSubInput}
                 maxLength={24}
@@ -562,7 +580,7 @@ export function CategoryEditor() {
                   justifyContent: 'center',
                 }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Add</Text>
+                <Text style={{ color: t.onAccent, fontSize: 13, fontWeight: '700' }}>Add</Text>
               </Pressable>
             </View>
           </View>

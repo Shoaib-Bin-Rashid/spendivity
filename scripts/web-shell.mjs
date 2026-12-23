@@ -39,8 +39,9 @@ self.addEventListener('fetch',event=>{
  const url=new URL(req.url);
  if(req.method!=='GET'||url.origin!==self.location.origin||req.headers.has('Authorization'))return;
  if(url.pathname.startsWith('/auth/'))return;
- const spaRoutes=['/','/history','/wallets','/analytics','/privacy'];
- if(req.mode==='navigate'&&spaRoutes.includes(url.pathname)){
+ const spaRoutes=['/','/history','/wallets','/analytics','/groups','/about','/privacy'];
+ const isSpaRoute=spaRoutes.includes(url.pathname)||url.pathname.startsWith('/group/');
+ if(req.mode==='navigate'&&isSpaRoute){
   event.respondWith(caches.open(name).then(async c=>(await c.match('/index.html'))||fetch(req)));
   return;
  }

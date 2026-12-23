@@ -1,10 +1,13 @@
 import { useCatalog } from '@/components/CategoryEditor';
 import { useDesktopShell } from '@/components/DesktopShell';
 import { useDraft } from '@/components/DraftMemory';
+import { useFixedCostPlans } from '@/components/useFixedCosts';
+import { EMPTY_FIXED_COSTS,fixedCostRows,walletCashWithReserves } from '@/domain/fixedCosts';
 import { HomeSheet, type Details } from '@/components/HomeSheet';
 import { resolveWalletCardConfig, usePreferences } from '@/components/Preferences';
 import { WalletRail } from '@/components/WalletRail';
 import { evaluatePost } from '@/domain/calculator';
+import { KeypadTapGate, usesImmediateTouch } from '@/domain/keypadTap';
 import { localDay } from '@/domain/calendar';
 import { splitCategory } from '@/domain/categories';
 import { isReserved } from '@/domain/effects';
@@ -21,6 +24,7 @@ import { router, useLocalSearchParams, useNavigation, usePathname } from 'expo-r
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  type GestureResponderEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -48,8 +52,8 @@ const labels: Partial<Record<Key, string>> = {
 };
 const nav = [
   ['History', 'time-outline', '/history'],
-  ['Wallets', 'wallet-outline', '/wallets'],
-  ['Insights', 'bar-chart-outline', '/analytics'],
+  ['Dashboard', 'bar-chart-outline', '/analytics'],
+  ['Groups', 'people-outline', '/groups'],
   ['Menu', 'menu-outline', null],
 ] as const;
 const errors = {
@@ -79,6 +83,9 @@ interface CalcKeyProps {
   disabled: boolean;
   isAction: boolean;
   reducedMotion: boolean;
+  radiusFactor:number;
+  borderWidth:number;
+  borderColor:string;
   onPress: (key: Key) => void;
 }
 
@@ -92,9 +99,27 @@ const CalcKey = React.memo(function CalcKey({
   disabled,
   isAction,
   reducedMotion,
+  radiusFactor,borderWidth,borderColor,
   onPress,
 }: CalcKeyProps) {
   const scale = useRef(new Animated.Value(1)).current;
+  const touchGate = useRef(new KeypadTapGate()).current;
+  const immediate = usesImmediateTouch(k, Platform.OS !== 'web');
+  const handleTouchStart = useCallback((event: GestureResponderEvent) => {
+    if (disabled || !immediate) return;
+    const id = event.nativeEvent.changedTouches?.[0]?.identifier ?? event.nativeEvent.identifier ?? null;
+    if (id === null) return;
+    touchGate.start(id);
+    onPress(k);
+  }, [disabled, immediate, k, onPress, touchGate]);
+  const handlePress = useCallback((event: GestureResponderEvent) => {
+    if (disabled) return;
+    const id = event.nativeEvent.changedTouches?.[0]?.identifier ?? event.nativeEvent.identifier ?? null;
+    // Native arithmetic touch-down already accepted the token. A non-touch
+    // activation (screen reader, keyboard) still uses onPress, as do all
+    // ledger-writing actions and the transfer / clear controls.
+    if (!immediate || touchGate.release(id)) onPress(k);
+  }, [disabled, immediate, k, onPress, touchGate]);
 
   const animateTo = useCallback(
     (target: number) => {
@@ -113,23 +138,31 @@ const CalcKey = React.memo(function CalcKey({
   );
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={a11yLabel}
-        testID={'key-' + k}
-        disabled={disabled}
-        onPressIn={() => animateTo(0.93)}
-        onPressOut={() => animateTo(1)}
-        onPress={() => onPress(k)}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+      testID={'key-' + k}
+      disabled={disabled}
+      android_disableSound
+      onTouchStart={immediate ? handleTouchStart : undefined}
+      onTouchCancel={immediate ? () => touchGate.cancel() : undefined}
+      onPressIn={() => animateTo(0.93)}
+      onPressOut={() => animateTo(1)}
+      onPress={handlePress}
+      style={{ width: size, height: size, opacity: disabled ? 0.5 : 1 }}
+    >
+      {/* Animate only the artwork: the native touch target stays fixed. */}
+      <Animated.View
+        pointerEvents="none"
         style={{
           width: size,
           height: size,
-          borderRadius: size / 2,
+          borderRadius: size * radiusFactor,
+          borderWidth,borderColor,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: bg,
-          opacity: disabled ? 0.5 : 1,
+          transform: [{ scale }],
         }}
       >
         {k === 'BACKSPACE' || k === 'Transfer' ? (
@@ -152,8 +185,8 @@ const CalcKey = React.memo(function CalcKey({
             {displayLabel}
           </Text>
         )}
-      </Pressable>
-    </Animated.View>
+      </Animated.View>
+    </Pressable>
   );
 });
 
@@ -187,6 +220,9 @@ function Calculator() {
     deleteTransaction,
     wallets,
   } = useSpendly();
+  const fixedPlans=useFixedCostPlans(wallets);
+  const fixedObligations=useMemo(()=>new Map(wallets.map(wallet=>[wallet.id,fixedCostRows(fixedPlans.get(wallet.id)?.settings??EMPTY_FIXED_COSTS,transactions,wallet.id)])),[wallets,transactions,fixedPlans]);
+  const hasFixedReserves=useMemo(()=>[...fixedObligations.values()].some(rows=>rows.some(row=>!row.paid)),[fixedObligations]);
   const { width, height } = useWindowDimensions();
   const inset = useSafeAreaInsets();
   const [measured, setMeasured] = useState<{ w: number; h: number } | null>(null);
@@ -198,7 +234,7 @@ function Calculator() {
     contentWidth,
     inDesktopShell ? height - inset.top - inset.bottom : rawH,
     wallets.length > 1,
-    showQuickCategories !== false ? 34 : 0
+    (showQuickCategories !== false ? 34 : 0)+(hasFixedReserves?16:0)
   );
   const recentTxs = useMemo(() => {
     if (!inDesktopShell || !w) return [];
@@ -213,7 +249,7 @@ function Calculator() {
   }, [inDesktopShell, w, transactions]);
   const openWallet = useCallback(() => router.navigate('/wallets'), []);
   const { quickCategories } = useCatalog();
-  const { expr, write, details, edit, limited, setLimited, draft } = useDraft();
+  const { expr, write, details, edit, limited, setLimited, draft, pressKey, readInput } = useDraft();
   const [sheet, show] = useState<'More' | 'Details' | 'Transfer' | null>(null);
 
   const [message, say] = useState('');
@@ -242,7 +278,7 @@ function Calculator() {
     };
   }, [navigation]);
   const result = evaluatePost(expr);
-  const color = t.isDark ? '#A4F2BF' : '#08774A';
+  const color = t.operatorInk;
   const meta = details.walletId === w?.id ? details : blank(w?.id ?? '');
   const activeMetrics = useMemo(
     () => (w ? computeWalletMetrics(w, transactions, todayIso) : null),
@@ -264,23 +300,18 @@ function Calculator() {
     ) {
       return null;
     }
-    const afterBalance = activeMetrics.balanceMinor - result.minor;
-    const balanceText = formatMinor(afterBalance, w.currencyCode, { hideZeroDecimals: true });
+    const after=walletCashWithReserves(activeMetrics.balanceMinor,activeMetrics.remainingDays,activeMetrics.isPeriodEnded,fixedObligations.get(w.id)??[],result.minor);
+    const balanceText = formatMinor(after.usableCashMinor, w.currencyCode, { hideZeroDecimals: true });
+    const prefix=after.showSecondaryLine?'After spend usable':'After spend';
     if (activeWalletCfg?.hasBudgetEnd && !activeMetrics.isPeriodEnded) {
-      const afterDaily = Math.round(
-        Math.max(0, afterBalance) / Math.max(1, activeMetrics.remainingDays)
-      );
-      const dailyText = formatMinor(afterDaily, w.currencyCode, { hideZeroDecimals: true });
+      const dailyText = formatMinor(after.dailyBudgetMinor, w.currencyCode, { hideZeroDecimals: true });
       return {
-        text: `After spend: ${balanceText} · ${dailyText}/day`,
-        over: afterBalance < 0,
+        text: `${prefix}: ${balanceText} · ${dailyText}/day`,
+        over: after.usableCashMinor < 0,
       };
     }
-    return {
-      text: `After spend: ${balanceText}`,
-      over: afterBalance < 0,
-    };
-  }, [w, activeMetrics, activeWalletCfg, showBudgetPreview, mask, result, limited]);
+    return {text:`${prefix}: ${balanceText}`,over:after.usableCashMinor<0};
+  }, [w, activeMetrics, activeWalletCfg, showBudgetPreview, mask, result, limited,fixedObligations]);
 
   const prevWalletIdRef = useRef<string | undefined>(w?.id);
   useEffect(() => {
@@ -306,7 +337,7 @@ function Calculator() {
         useNativeDriver: true,
       }).start();
     }
-    const handle = setTimeout(() => notify(null), 6000);
+    const handle = setTimeout(() => notify(null), 12000);
     return () => clearTimeout(handle);
   }, [receipt, reducedMotion, receiptAnim]);
 
@@ -335,22 +366,28 @@ function Calculator() {
 
   const post = useCallback(
     async (type: 'income' | 'expense') => {
-      if (!w || lock.current || switching || limited) return;
-      if (!result.ok) {
-        say(errors[result.error]);
+      const { expression, limited: inputLimited } = readInput();
+      if (!w || lock.current || switching || inputLimited) return;
+      if (meta.direction && meta.direction!==type) {
+        say(meta.direction==='expense'?'This draft is an expense. Tap Spend.':'This draft is income. Tap Income.');
+        return;
+      }
+      const postResult = evaluatePost(expression);
+      if (!postResult.ok) {
+        say(errors[postResult.error]);
         return;
       }
       lock.current = true;
       wait(true);
 
       try {
-        const tx = await draft.current.post(expr, type, (draftId, amountMinor) =>
+        const tx = await draft.current.post(expression, type, (draftId, amountMinor) =>
           addTransaction({
             ...meta,
             type,
             draftId,
             amountMinor,
-            expression: expr,
+            expression,
             category: meta.category.trim() || 'Uncategorized',
           })
         );
@@ -375,7 +412,7 @@ function Calculator() {
         lock.current = false;
       }
     },
-    [w, switching, limited, result, draft, expr, addTransaction, meta, write, edit, mask, haptics]
+    [w, switching, readInput, draft, addTransaction, meta, write, edit, mask, haptics]
   );
 
   const undo = useCallback(async () => {
@@ -402,23 +439,25 @@ function Calculator() {
         void post(key === 'Income' ? 'income' : 'expense');
         return;
       }
+      if (key === 'Transfer') {
+        show('Transfer');
+      } else {
+        if (key === 'CLEAR') edit(blank(w?.id ?? ''));
+        pressKey(key);
+      }
+      // Enter the amount first; tactile feedback must never gate input.
       if (keyHaptics && Platform.OS !== 'web') {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
       }
-      if (key === 'Transfer') {
-        show('Transfer');
-        return;
-      }
-      if (key === 'CLEAR') edit(blank(w?.id ?? ''));
-      const next = draft.current.key(expr, key);
-      setLimited(next.limited);
-      write(next.expression);
     },
-    [sheet, post, keyHaptics, edit, w?.id, draft, expr, setLimited, write]
+    [sheet, post, keyHaptics, edit, w?.id, pressKey]
   );
 
   const pressRef = useRef(press);
   pressRef.current = press;
+  // Keep key components memoized across expression changes; dispatch events
+  // to the latest handler without waiting for a keypad re-render.
+  const dispatchPress = useCallback((key: Key) => pressRef.current(key), []);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || path !== '/' || !isFocused || sheet) return;
@@ -515,14 +554,16 @@ function Calculator() {
           </Text>
           <Pressable
             accessibilityRole="button"
-            style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 28, justifyContent: 'center' }}
+            accessibilityLabel="Edit last transaction"
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth:48, minHeight: 28, justifyContent: 'center', alignItems:'center' }}
             onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
           >
             <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Edit</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            style={{ paddingHorizontal: 10, paddingVertical: 4, minHeight: 28, justifyContent: 'center' }}
+            accessibilityLabel="Undo last transaction"
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth:48, minHeight: 28, justifyContent: 'center', alignItems:'center' }}
             onPress={() => void undo()}
           >
             <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Undo</Text>
@@ -574,16 +615,18 @@ function Calculator() {
       ];
 
   const preview = result.ok && result.hasOperator && !limited;
+  const isPhoneLandscape = wide && !inDesktopShell;
+  const isCompactPortrait = !wide && !inDesktopShell && rawH < 680;
   const overview = (
     <View
       style={{
         width: body,
         flexGrow: 0,
-        justifyContent: 'flex-start',
-        gap: inDesktopShell ? 14 : 6,
+        justifyContent: isPhoneLandscape ? 'center' : 'flex-start',
+        gap: inDesktopShell ? 14 : isPhoneLandscape || isCompactPortrait ? 4 : 6,
       }}
     >
-      <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} />
+      <WalletRail width={body} disabled={busy} lock={switchWallet} open={openWallet} fixedObligations={fixedObligations} />
       <View
         style={
           inDesktopShell
@@ -601,12 +644,12 @@ function Calculator() {
       >
         <View
           style={{
-            height: inDesktopShell ? undefined : 108,
-            minHeight: inDesktopShell ? 108 : 108,
+            height: inDesktopShell ? undefined : isPhoneLandscape ? 64 : isCompactPortrait ? 72 : 108,
+            minHeight: inDesktopShell ? 108 : isPhoneLandscape ? 64 : isCompactPortrait ? 72 : 108,
             alignItems: 'flex-end',
             justifyContent: 'flex-end',
             paddingTop: inDesktopShell ? 4 : 0,
-            gap: 4,
+            gap: isPhoneLandscape || isCompactPortrait ? 1 : 4,
           }}
         >
           <ScrollView
@@ -620,8 +663,8 @@ function Calculator() {
               testID="expression"
               style={{
                 letterSpacing: preview ? -0.8 : -1.4,
-                fontSize: preview ? 34 : 58,
-                lineHeight: preview ? 40 : 66,
+                fontSize: isPhoneLandscape ? (preview ? 22 : 38) : preview ? 34 : 58,
+                lineHeight: isPhoneLandscape ? (preview ? 26 : 44) : preview ? 40 : 66,
                 fontWeight: '600',
                 fontVariant: ['tabular-nums'],
                 color: t.textPrimary,
@@ -640,8 +683,8 @@ function Calculator() {
               numberOfLines={1}
               adjustsFontSizeToFit
               style={{
-                fontSize: 46,
-                lineHeight: 52,
+                fontSize: isPhoneLandscape ? 28 : 46,
+                lineHeight: isPhoneLandscape ? 32 : 52,
                 letterSpacing: -1.0,
                 color: t.textPrimary,
                 fontWeight: '700',
@@ -652,7 +695,7 @@ function Calculator() {
             </Text>
           )}
         </View>
-        {inDesktopShell ? statusRow : null}
+        {inDesktopShell || isPhoneLandscape ? statusRow : null}
         {inDesktopShell ? (
           <View
             style={{
@@ -745,6 +788,155 @@ function Calculator() {
     </View>
   );
 
+  const quickCategoriesRow = showQuickCategories !== false ? (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 6,
+        width: '100%',
+        paddingBottom: 2,
+      }}
+    >
+      {quickCategories.map((cat, idx) => {
+        const active = splitCategory(meta.category).main === cat;
+        const tint = quickTints[idx % 4]!;
+        return (
+          <Pressable
+            key={cat}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              if (keyHaptics && Platform.OS !== 'web') {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+              }
+              edit({ ...meta, category: active ? '' : cat });
+            }}
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: inDesktopShell ? 8 : 5,
+              paddingVertical: inDesktopShell ? 8 : isPhoneLandscape ? 5 : 6,
+              borderRadius: 999,
+              backgroundColor: active ? tint.activeBg : tint.bg,
+              borderWidth: 1,
+              borderColor: active ? tint.activeBg : 'transparent',
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={{
+                fontSize: isPhoneLandscape ? 11 : 12,
+                fontWeight: active ? '700' : '600',
+                color: active ? '#FFFFFF' : tint.text,
+              }}
+            >
+              {cat}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {(() => {
+        const selectedMain = splitCategory(meta.category).main;
+        const customSelected = Boolean(selectedMain && !quickCategories.includes(selectedMain));
+        const moreTint = quickTints[4]!;
+        return (
+          <Pressable
+            key="quick-more"
+            accessibilityRole="button"
+            accessibilityLabel="More categories"
+            accessibilityState={{ selected: customSelected }}
+            onPress={() => {
+              if (keyHaptics && Platform.OS !== 'web') {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+              }
+              show('Details');
+            }}
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: inDesktopShell ? 8 : 5,
+              paddingVertical: inDesktopShell ? 8 : isPhoneLandscape ? 5 : 6,
+              borderRadius: 999,
+              backgroundColor: customSelected ? moreTint.activeBg : moreTint.bg,
+              borderWidth: 1,
+              borderColor: customSelected ? moreTint.activeBg : 'transparent',
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={{
+                fontSize: isPhoneLandscape ? 11 : 12,
+                fontWeight: customSelected ? '700' : '600',
+                color: customSelected ? '#FFFFFF' : moreTint.text,
+              }}
+            >
+              {customSelected ? selectedMain : 'More'}
+            </Text>
+          </Pressable>
+        );
+      })()}
+    </View>
+  ) : null;
+
+  const navRow = !inDesktopShell ? (
+    <View
+      style={{
+        flexDirection: 'row',
+        borderTopWidth: 1,
+        borderColor: t.border,
+        paddingTop: isPhoneLandscape ? 2 : 4,
+        paddingBottom: isPhoneLandscape ? 0 : 2,
+      }}
+    >
+      {nav.map(([name, icon, url]) => (
+        <Pressable
+          key={name}
+          testID={'nav-' + name}
+          accessibilityLabel={name}
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() =>
+            url === '/analytics'
+              ? router.navigate({ pathname: url, params: { section: 'dashboard' } })
+              : url
+                ? router.navigate(url)
+                : show('More')
+          }
+          style={({ pressed }) => ({
+            backgroundColor: pressed ? t.keyBg : undefined,
+            borderRadius: 12,
+            flex: 1,
+            minHeight: isPhoneLandscape ? 40 : 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: isPhoneLandscape ? 1 : 2,
+          })}
+        >
+          <Ionicons name={icon} size={isPhoneLandscape ? 19 : 21} color={t.textPrimary} />
+          <Text style={{ fontSize: isPhoneLandscape ? 10.5 : 11, fontWeight: '600', color: t.textPrimary }}>{name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  ) : null;
+
+  const overviewWithLandscapeControls = isPhoneLandscape ? (
+    <View style={{ width: body, justifyContent: 'center', gap: 6 }}>
+      {overview}
+      {quickCategoriesRow}
+      {navRow}
+    </View>
+  ) : overview;
+
   const keypad = (
     <View
       style={
@@ -761,146 +953,9 @@ function Calculator() {
           : { width: pad, gap }
       }
     >
-      {!inDesktopShell ? statusRow : null}
-      {showQuickCategories !== false ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 6,
-            width: '100%',
-            paddingBottom: 2,
-          }}
-        >
-          {quickCategories.map((cat, idx) => {
-            const active = splitCategory(meta.category).main === cat;
-            const tint = quickTints[idx % 4]!;
-            return (
-              <Pressable
-                key={cat}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  if (keyHaptics && Platform.OS !== 'web') {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                  }
-                  edit({ ...meta, category: active ? '' : cat });
-                }}
-                style={{
-                  flexGrow: 1,
-                  flexShrink: 1,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingHorizontal: inDesktopShell ? 8 : 5,
-                  paddingVertical: inDesktopShell ? 8 : 6,
-                  borderRadius: 999,
-                  backgroundColor: active ? tint.activeBg : tint.bg,
-                  borderWidth: 1,
-                  borderColor: active ? tint.activeBg : 'transparent',
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.82}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: active ? '700' : '600',
-                    color: active ? '#FFFFFF' : tint.text,
-                  }}
-                >
-                  {cat}
-                </Text>
-              </Pressable>
-            );
-          })}
-          {(() => {
-            const selectedMain = splitCategory(meta.category).main;
-            const customSelected = Boolean(selectedMain && !quickCategories.includes(selectedMain));
-            const moreTint = quickTints[4]!;
-            return (
-              <Pressable
-                key="quick-more"
-                accessibilityRole="button"
-                accessibilityLabel="More categories"
-                accessibilityState={{ selected: customSelected }}
-                onPress={() => {
-                  if (keyHaptics && Platform.OS !== 'web') {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                  }
-                  show('Details');
-                }}
-                style={{
-                  flexGrow: 1,
-                  flexShrink: 1,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingHorizontal: inDesktopShell ? 8 : 5,
-                  paddingVertical: inDesktopShell ? 8 : 6,
-                  borderRadius: 999,
-                  backgroundColor: customSelected ? moreTint.activeBg : moreTint.bg,
-                  borderWidth: 1,
-                  borderColor: customSelected ? moreTint.activeBg : 'transparent',
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.82}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: customSelected ? '700' : '600',
-                    color: customSelected ? '#FFFFFF' : moreTint.text,
-                  }}
-                >
-                  {customSelected ? selectedMain : 'More'}
-                </Text>
-              </Pressable>
-            );
-          })()}
-        </View>
-      ) : null}
-      {!inDesktopShell ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            borderTopWidth: 1,
-            borderColor: t.border,
-            paddingTop: 4,
-            paddingBottom: 2,
-          }}
-        >
-          {nav.map(([name, icon, url]) => (
-            <Pressable
-              key={name}
-              testID={'nav-' + name}
-              accessibilityLabel={name}
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() =>
-                url === '/analytics'
-                  ? router.navigate({ pathname: url, params: { section: 'insights' } })
-                  : url
-                    ? router.navigate(url)
-                    : show('More')
-              }
-              style={({ pressed }) => ({
-                backgroundColor: pressed ? t.keyBg : undefined,
-                borderRadius: 12,
-                flex: 1,
-                minHeight: 44,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 2,
-              })}
-            >
-              <Ionicons name={icon} size={21} color={t.textPrimary} />
-              <Text style={{ fontSize: 11, fontWeight: '600', color: t.textPrimary }}>{name}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+      {!inDesktopShell && !isPhoneLandscape ? statusRow : null}
+      {!isPhoneLandscape ? quickCategoriesRow : null}
+      {!isPhoneLandscape ? navRow : null}
       {rows.map((row) => (
         <View key={row[0]} style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
           {row.map((key, i) => {
@@ -946,7 +1001,10 @@ function Calculator() {
                 disabled={busy || (action && (switching || limited))}
                 isAction={action}
                 reducedMotion={reducedMotion}
-                onPress={press}
+                radiusFactor={t.keyRadiusFactor}
+                borderWidth={t.keyBorderWidth}
+                borderColor={t.keyBorderColor}
+                onPress={dispatchPress}
               />
             );
           })}
@@ -986,7 +1044,7 @@ function Calculator() {
               gap: inDesktopShell ? 24 : wide ? 32 : 4,
             }}
           >
-            {overview}
+            {overviewWithLandscapeControls}
             {keypad}
           </ScrollView>
         ) : (
@@ -1000,7 +1058,7 @@ function Calculator() {
               gap: 4,
             }}
           >
-            {overview}
+            {overviewWithLandscapeControls}
             {keypad}
           </View>
         )}
@@ -1016,6 +1074,14 @@ function Calculator() {
             setActiveWalletId(v.walletId);
             edit(v);
             show(null);
+          }}
+          onDebtComplete={(tx) => {
+            write('');
+            edit(blank(w.id));
+            draft.current.reset();
+            setLimited(false);
+            say(tx.type === 'expense' ? 'Lent · saved in Lend & Borrow' : 'Borrowed · saved in Lend & Borrow');
+            notify(null);
           }}
           onTransferComplete={(tx, destName) => {
             write('');
@@ -1033,8 +1099,10 @@ function Calculator() {
             }
           }}
           load={(v) => {
-            write(v);
-            edit(blank(w.id));
+            if (!wallets.some(wallet=>wallet.id===v.walletId&&!wallet.archived&&!wallet.deletedAt)) return;
+            setActiveWalletId(v.walletId);
+            write(v.expression);
+            edit({walletId:v.walletId,category:v.category,note:v.note??'',direction:v.direction});
             draft.current.reset();
             setLimited(false);
             show(null);

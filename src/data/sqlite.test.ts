@@ -3,6 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { generateUuidV4, type Transaction, type Wallet } from '@/domain/types';
 import * as storage from './sqlite';
+import {csvRowId,prepareCsvImport,reviewCsvImport} from '@/domain/csvImport';
+import {serializeTransactionsToCsv} from '@/domain/export';
+import {csvReceiptKey} from './csvCommit';
 
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: async () => {
@@ -190,4 +193,141 @@ it('never quarantines a newer local version after a delayed push rejection',asyn
  await storage.updateLocalTransactionIfActive({...row,updatedAt,note:'new'},now);
  await storage.markTransactionSyncError(row.id,now);
  expect((await storage.listLocalTransactions()).find(t=>t.id===row.id)?.syncStatus).toBe('pending');
+});
+
+
+it('atomic charged transfers roll back on a second-write failure and retry together without duplicates',async()=>{
+ const {buildTransferFee}=await import('@/domain/transfer');
+ const owner=generateUuidV4(),a={...cash,id:generateUuidV4(),userId:owner},b={...a,id:generateUuidV4(),name:'Bank'};
+ await storage.createWalletAtomically(a,null);await storage.createWalletAtomically(b,null);
+ const principal:Transaction={...tx,id:generateUuidV4(),userId:owner,type:'transfer',walletId:a.id,transferWalletId:b.id,amountMinor:100000,expression:'1000',category:'Transfer',note:'Test'};
+ const charge=buildTransferFee(principal,a,b,a,2000,'20');
+ const saved=await storage.commitTransferTransaction(principal,charge);
+ expect(saved.id).toBe(principal.id);
+ expect((await storage.commitTransferTransaction(principal,charge)).id).toBe(principal.id);
+ expect((await storage.listLocalTransactions(owner)).map(r=>r.id).sort()).toEqual([principal.id,charge.id].sort());
+ await expect(storage.commitTransferTransaction(principal,null)).rejects.toThrow();
+ await expect(storage.commitTransferTransaction(principal,{...charge,amountMinor:2500})).rejects.toThrow();
+ expect((await storage.listLocalTransactions(owner))).toHaveLength(2);
+
+ const crowded={...a,id:generateUuidV4(),name:'Crowded'};
+ await storage.createWalletAtomically(crowded,null);
+ const large:Transaction={...tx,id:generateUuidV4(),userId:owner,walletId:crowded.id,amountMinor:9000000000000000};
+ const almostFull:Transaction={...large,id:generateUuidV4(),amountMinor:7199254740000};
+ await storage.commitTransaction(large);await storage.commitTransaction(almostFull);
+ const nearLimit:Transaction={...principal,id:generateUuidV4(),walletId:crowded.id,amountMinor:900,expression:'9'};
+ const failingFee=buildTransferFee(nearLimit,crowded,b,crowded,100,'1');
+ await expect(storage.commitTransferTransaction(nearLimit,failingFee)).rejects.toThrow();
+ const rows=await storage.listLocalTransactions(owner);
+ expect(rows.some(row=>row.id===nearLimit.id||row.id===failingFee.id)).toBe(false);
+ expect(rows).toHaveLength(4);
+});
+
+
+it('linked charged transfer delete and restore are atomic from either side and edits cannot detach the charge',async()=>{
+ const {buildTransferFee}=await import('@/domain/transfer');
+ const owner=generateUuidV4(),a={...cash,id:generateUuidV4(),userId:owner},b={...a,id:generateUuidV4(),name:'Bank'};
+ await storage.createWalletAtomically(a,null);await storage.createWalletAtomically(b,null);
+ const principal:Transaction={...tx,id:generateUuidV4(),userId:owner,type:'transfer',walletId:a.id,transferWalletId:b.id,amountMinor:100000,expression:'1000',category:'Transfer'};
+ const fee=buildTransferFee(principal,a,b,a,2000,'20');
+ await storage.commitTransferTransaction(principal,fee);
+ await expect(storage.updateLocalTransactionIfActive({...principal,amountMinor:200000},principal.updatedAt)).rejects.toThrow('must stay together');
+ await expect(storage.updateLocalTransactionIfActive({...fee,amountMinor:5000},fee.updatedAt)).rejects.toThrow('must stay together');
+ await expect(storage.assignCategory(owner,new Map([[fee.id,fee.updatedAt]]),'Food')).rejects.toThrow('must stay together');
+ await storage.softDeleteLocalTransaction(fee.id,new Date().toISOString(),owner,fee.updatedAt);
+ expect(await storage.listLocalTransactions(owner)).toEqual([]);
+ await storage.restoreLocalTransaction(principal.id,new Date().toISOString(),owner);
+ const restored=await storage.listLocalTransactions(owner);
+ expect(restored.map(row=>row.id).sort()).toEqual([principal.id,fee.id].sort());
+ const current=restored.find(row=>row.id===principal.id)!;
+ await storage.softDeleteLocalTransaction(principal.id,new Date().toISOString(),owner,current.updatedAt);
+ expect(await storage.listLocalTransactions(owner)).toEqual([]);
+ await storage.restoreLocalTransaction(fee.id,new Date().toISOString(),owner);
+ expect(await storage.listLocalTransactions(owner)).toHaveLength(2);
+});
+
+it('keeps both sides linked when guest charged transfer is copied into an account',async()=>{
+ const {buildTransferFee,transferFeeDraftId}=await import('@/domain/transfer');
+ const owner=generateUuidV4(),a={...cash,id:generateUuidV4()},b={...a,id:generateUuidV4(),name:'Bank'};
+ const principal:Transaction={...tx,id:generateUuidV4(),type:'transfer',walletId:a.id,transferWalletId:b.id,amountMinor:100000,category:'Transfer'};
+ const fee=buildTransferFee(principal,a,b,a,2000,'20');
+ // Both orders and repeated login/copy must preserve the relationship.
+ await storage.importGuest([a,b],[fee,principal],owner);
+ await storage.importGuest([a,b],[principal,fee],owner);
+ const copied=await storage.listLocalTransactions(owner);
+ expect(copied).toHaveLength(2);
+ const copiedPrincipal=copied.find(row=>row.type==='transfer')!;
+ expect(copied.find(row=>row.type==='expense')?.id).toBe(transferFeeDraftId(copiedPrincipal.id));
+ await storage.softDeleteLocalTransaction(copiedPrincipal.id,new Date().toISOString(),owner,copiedPrincipal.updatedAt);
+ expect(await storage.listLocalTransactions(owner)).toHaveLength(0);
+});
+
+
+it('fixed-cost metadata persists per wallet and repeated settlement/undo never double deducts',async()=>{
+ const {fixedCostKey,fixedCostPayment,fixedCostRows,newFixedCost,readFixedCosts,walletCashWithReserves}=await import('@/domain/fixedCosts');
+ const {computeWalletBalanceMinor}=await import('@/domain/ledger');
+ const owner=generateUuidV4(),a={...cash,userId:owner,id:generateUuidV4()},b={...a,id:generateUuidV4()};
+ await storage.createWalletAtomically(a,null);await storage.createWalletAtomically(b,null);
+ const opening:Transaction={...tx,type:'income',category:'Opening Balance',walletId:a.id,userId:owner,id:generateUuidV4(),amountMinor:295000};
+ await storage.commitTransaction(opening);
+ const rent=newFixedCost('Rent','950');
+ const settings={nextDate:'2027-01-02',costs:[rent]};
+ await storage.setSyncMeta(fixedCostKey(a),JSON.stringify(settings),null);
+ expect(await storage.getSyncMeta(fixedCostKey(b))).toBeNull();
+ const persisted=readFixedCosts(await storage.getSyncMeta(fixedCostKey(a)));
+ const project=async()=>{const rows=await storage.listLocalTransactions(owner);return walletCashWithReserves(computeWalletBalanceMinor(a.id,rows),30,false,fixedCostRows(persisted,rows,a.id));};
+ expect(await project()).toMatchObject({grossCashMinor:295000,usableCashMinor:200000,reservedMinor:95000});
+ const draft=fixedCostPayment(rent,a.id);
+ const payment:Transaction={...tx,id:draft.draftId,userId:owner,walletId:a.id,type:draft.type,category:draft.category,note:draft.note,amountMinor:draft.amountMinor,expression:null};
+ await storage.commitTransaction(payment);await storage.commitTransaction(payment);
+ expect((await storage.listLocalTransactions(owner))).toHaveLength(2);
+ expect(await project()).toMatchObject({grossCashMinor:200000,usableCashMinor:200000,reservedMinor:0});
+ await storage.softDeleteLocalTransaction(payment.id,new Date().toISOString(),owner,payment.updatedAt);
+ expect(await project()).toMatchObject({grossCashMinor:295000,usableCashMinor:200000,reservedMinor:95000});
+ await storage.restoreLocalTransaction(payment.id,new Date().toISOString(),owner);
+ expect(await project()).toMatchObject({grossCashMinor:200000,usableCashMinor:200000,reservedMinor:0});
+ expect(readFixedCosts(await storage.getSyncMeta(fixedCostKey(a)))).toEqual(settings);
+});
+
+it('CSV imports identical reviewed purchases once and rejects changed receipts, wallet mapping, or history',async()=>{
+ const owner=generateUuidV4(),wallet={...cash,id:generateUuidV4(),userId:owner};
+ await storage.createWalletAtomically(wallet,null);
+ const sample={...tx,userId:owner,walletId:wallet.id};
+ const session=generateUuidV4();
+ async function batch(sessionId=generateUuidV4()){
+   const source=serializeTransactionsToCsv([sample,{...sample,id:generateUuidV4()}],[wallet]);
+   return prepareCsvImport(reviewCsvImport({source,sessionId,owner,nowIso:now,wallets:[wallet],
+    existing:await storage.listAllLocalTransactionsIncludingDeleted(),mapping:[{sourceWallet:wallet.name,currencyCode:wallet.currencyCode,walletId:wallet.id}]}),{2:'import-duplicate',3:'import-duplicate'});
+ }
+ const first=await batch(session);
+ await expect(storage.commitCsvImport(first,null)).rejects.toThrow('owner');
+ await expect(storage.commitCsvImport(first,owner)).resolves.toEqual({count:2,alreadyCommitted:false});
+ await expect(storage.commitCsvImport(first,owner)).resolves.toEqual({count:2,alreadyCommitted:true});
+ expect((await storage.listLocalTransactions(owner)).map(row=>row.id).sort()).toEqual(first.transactions.map(row=>row.id).sort());
+ await expect(storage.commitCsvImport({...first,transactions:first.transactions.slice(0,1)},owner)).rejects.toThrow('different choices');
+ const stale=await batch();
+ await storage.commitTransaction({...sample,id:generateUuidV4()});
+ await expect(storage.commitCsvImport(stale,owner)).rejects.toThrow('History changed');
+ expect(await storage.getSyncMeta(csvReceiptKey(owner,stale.sessionId))).toBeNull();
+ const staleWallet=await batch();
+ expect(await storage.updateLocalWalletIfActive({...wallet,name:'Renamed',updatedAt:new Date(Date.parse(now)+1000).toISOString()},wallet.updatedAt)).toBe(true);
+ await expect(storage.commitCsvImport(staleWallet,owner)).rejects.toThrow('Wallet changed');
+ expect(await storage.listLocalTransactions(owner)).toHaveLength(3);
+});
+it('CSV collision in second row rolls back first row and receipt even if collision belongs to another owner',async()=>{
+ const owner=generateUuidV4(),wallet={...cash,id:generateUuidV4(),userId:owner};
+ const other={...cash,id:generateUuidV4(),userId:generateUuidV4()};
+ await storage.createWalletAtomically(wallet,null);
+ await storage.createWalletAtomically(other,null);
+ const sessionId=generateUuidV4();
+ const sample={...tx,userId:owner,walletId:wallet.id};
+ const collision={...sample,id:csvRowId(sessionId,3),userId:other.userId,walletId:other.id,syncStatus:'synced' as const};
+ await storage.commitTransaction(collision);
+ const source=serializeTransactionsToCsv([sample,{...sample,id:generateUuidV4()}],[wallet]);
+ const batch=prepareCsvImport(reviewCsvImport({source,sessionId,owner,nowIso:now,wallets:[wallet],
+  existing:await storage.listAllLocalTransactionsIncludingDeleted(),mapping:[{sourceWallet:wallet.name,currencyCode:wallet.currencyCode,walletId:wallet.id}]}),{2:'import-duplicate',3:'import-duplicate'});
+ await expect(storage.commitCsvImport(batch,owner)).rejects.toThrow('ID conflict');
+ expect(await storage.listLocalTransactions(owner)).toEqual([]);
+ expect(await storage.listLocalTransactions(other.userId)).toEqual([collision]);
+ expect(await storage.getSyncMeta(csvReceiptKey(owner,sessionId))).toBeNull();
 });

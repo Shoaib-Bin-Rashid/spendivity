@@ -17,3 +17,5 @@ expo-env.d.ts
 skills-lock.json
 *.keystore
 *.jks
+docs/spendivity/evidence/
+docs/qa-2026-12-21/

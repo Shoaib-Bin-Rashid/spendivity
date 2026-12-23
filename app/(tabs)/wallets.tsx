@@ -37,6 +37,7 @@ import {
   toLocalIsoDate,
 } from '@/domain/money';
 import { outstanding, PlanningSchema } from '@/domain/planning';
+import { parseTransferField,prepareTransfer } from '@/domain/transfer';
 import { WALLET_KIND_LABELS, type Wallet, type WalletKind } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
 import { useSpendlyTheme } from '@/theme/tokens';
@@ -146,9 +147,19 @@ export default function WalletsScreen() {
   const [toWalletId, setToWalletId] = useState<string>(wallets[1]?.id ?? '');
   const [transferAmount, setTransferAmount] = useState('');
   const [transferNote, setTransferNote] = useState('');
+  const [transferFeeText,setTransferFeeText]=useState('');
+  const [transferFeeWalletId,setTransferFeeWalletId]=useState('');
+  const [showFeeWalletPicker,setShowFeeWalletPicker]=useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferring, setTransferring] = useState(false);
   const transferRef = useRef(false);
+  const transferSource=wallets.find(w=>w.id===fromWalletId);
+  const transferTargets=wallets.filter(w=>w.id!==fromWalletId&&w.currencyCode===transferSource?.currencyCode);
+  const transferDestination=transferTargets.find(w=>w.id===toWalletId);
+  const transferFeeWallets=wallets.filter(w=>w.currencyCode===transferSource?.currencyCode);
+  const transferFeeWallet=transferFeeWallets.find(w=>w.id===transferFeeWalletId)??transferSource;
+  const transferFeeMinor=parseTransferField(transferFeeText,true)?.minor??0;
+  const transferPreview=(()=>{try{return prepareTransfer(transferSource,transferDestination,transferFeeWallet,transferAmount,transferFeeText);}catch{return null;}})();
 
   const [renew,setRenew]=useState(false);
   const [adjustingWallet, setAdjustingWallet] = useState<Wallet | null>(null);
@@ -245,8 +256,12 @@ export default function WalletsScreen() {
     setTransferError(null);
     setTransferAmount('');
     setTransferNote('');
-    setFromWalletId(activeWalletId ?? wallets[0]?.id ?? '');
-    setToWalletId(wallets.find(w=>w.id!==activeWalletId)?.id ?? '');
+    setTransferFeeText('');
+    setShowFeeWalletPicker(false);
+    const source=wallets.find(w=>w.id===activeWalletId)??wallets[0];
+    setFromWalletId(source?.id ?? '');
+    setToWalletId(wallets.find(w=>w.id!==source?.id&&w.currencyCode===source?.currencyCode)?.id ?? '');
+    setTransferFeeWalletId(source?.id??'');
     setTransferOpen(true);
   };
 
@@ -318,29 +333,25 @@ export default function WalletsScreen() {
       );
       return;
     }
-    const minor = parseAmountToMinor(transferAmount);
-    if (minor === null || minor <= 0) {
-      setTransferError('Enter a valid transfer amount.');
-      return;
-    }
-
-    const now=new Date().toISOString();
-    const when=transferDate===dayInZone(now,fromWallet.timeZone)?now:instantInZone(transferDate+' 12:00',fromWallet.timeZone);
-    if(!when||Date.parse(when)>Date.now()||[fromWallet,toWallet].some(w=>dayInZone(when,w.timeZone)<dayInZone(w.createdAt,w.timeZone))){
-      setTransferError('Choose a valid date when both wallets existed, through today.');return;
-    }
     transferRef.current = true;
     setTransferring(true);
     try {
+      const plan=prepareTransfer(fromWallet,toWallet,transferFeeWallet,transferAmount,transferFeeText);
+      const now=new Date().toISOString();
+      const when=transferDate===dayInZone(now,fromWallet.timeZone)?now:instantInZone(transferDate+' 12:00',fromWallet.timeZone);
+      const involved=[fromWallet,toWallet,...(plan.effectiveFeeWalletId&&transferFeeWallet?[transferFeeWallet]:[])];
+      if(!when||Date.parse(when)>Date.now()||involved.some(w=>dayInZone(when,w.timeZone)<dayInZone(w.createdAt,w.timeZone)))throw Error('Choose a valid date when all selected wallets existed, through today.');
       await addTransaction({
         draftId:transferId.current,
         occurredAt:when,
         walletId: fromWalletId,
         transferWalletId: toWalletId,
         type: 'transfer',
-        amountMinor: minor,
+        amountMinor: plan.amount.minor,
+        expression:plan.amount.expression,
         category: 'Transfer',
         note: transferNote.trim() || 'Wallet transfer',
+        transferFee:plan.effectiveFeeWalletId?{walletId:plan.effectiveFeeWalletId,amountMinor:plan.fee.minor,expression:plan.fee.expression}:undefined,
       });
       setTransferOpen(false);
     } catch (err) {
@@ -1439,7 +1450,7 @@ export default function WalletsScreen() {
         visible={transferOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setTransferOpen(false)}
+        onRequestClose={() => {if(!transferRef.current)setTransferOpen(false);}}
       >
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -1454,7 +1465,11 @@ export default function WalletsScreen() {
                 {wallets.map((w) => (
                   <Pressable
                     key={w.id}
-                    onPress={() => setFromWalletId(w.id)}
+                    disabled={transferring}
+                    onPress={() => {
+                      setFromWalletId(w.id);setTransferFeeWalletId(w.id);setShowFeeWalletPicker(false);
+                      if(!wallets.some(other=>other.id===toWalletId&&other.id!==w.id&&other.currencyCode===w.currencyCode))setToWalletId(wallets.find(other=>other.id!==w.id&&other.currencyCode===w.currencyCode)?.id??'');
+                    }}
                     style={[
                       styles.kindChip,
                       {
@@ -1478,9 +1493,10 @@ export default function WalletsScreen() {
 
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>To Wallet</Text>
               <View style={styles.kindRow}>
-                {wallets.map((w) => (
+                {transferTargets.map((w) => (
                   <Pressable
                     key={w.id}
+                    disabled={transferring}
                     onPress={() => setToWalletId(w.id)}
                     style={[
                       styles.kindChip,
@@ -1505,6 +1521,8 @@ export default function WalletsScreen() {
 
               <TextInput
                 value={transferAmount}
+                accessibilityLabel="Transfer amount"
+                editable={!transferring}
                 onChangeText={setTransferAmount}
                 placeholder={"Amount ("+wallets.find(w=>w.id===fromWalletId)?.currencyCode+")"}
                 placeholderTextColor={theme.textMuted}
@@ -1514,7 +1532,23 @@ export default function WalletsScreen() {
                   { backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.border },
                 ]}
               />
+              <Text style={[styles.fieldLabel,{color:theme.textSecondary}]}>Charge (optional · {transferSource?.currencyCode??'BDT'})</Text>
+              <TextInput accessibilityLabel="Transfer charge" value={transferFeeText} onChangeText={setTransferFeeText} editable={!transferring} keyboardType="decimal-pad" placeholder="0 (leave blank for free transfer)" placeholderTextColor={theme.textMuted} style={[styles.input,{backgroundColor:theme.surfaceElevated,color:theme.textPrimary,borderColor:theme.border}]}/>
+              {transferFeeMinor>0&&transferFeeWallet&&<View style={{gap:6}}>
+                <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>
+                  <Text style={{color:theme.textSecondary,flex:1}}>Charge cuts from <Text style={{color:theme.textPrimary,fontWeight:'700'}}>{transferFeeWallet.name}</Text></Text>
+                  <Pressable accessibilityRole="button" disabled={transferring} onPress={()=>setShowFeeWalletPicker(v=>!v)} style={[styles.kindChip,{backgroundColor:theme.surfaceElevated,borderColor:theme.border}]}><Text style={{color:theme.textPrimary,fontWeight:'700'}}>{showFeeWalletPicker?'Done':'Change'}</Text></Pressable>
+                </View>
+                {showFeeWalletPicker&&<View style={styles.kindRow}>{transferFeeWallets.map(w=><Pressable key={w.id} accessibilityRole="button" accessibilityState={{selected:transferFeeWallet.id===w.id}} disabled={transferring} onPress={()=>{setTransferFeeWalletId(w.id);setShowFeeWalletPicker(false);}} style={[styles.kindChip,{backgroundColor:transferFeeWallet.id===w.id?theme.accent:theme.surfaceElevated,borderColor:theme.border}]}><Text style={{color:transferFeeWallet.id===w.id?'#FFFFFF':theme.textPrimary,fontWeight:'700'}}>{w.name}</Text></Pressable>)}</View>}
+              </View>}
+              {transferPreview&&<View style={{backgroundColor:theme.surfaceElevated,padding:10,borderRadius:12,gap:4}}>
+                <Text style={{color:theme.textSecondary,fontWeight:'700',fontSize:11}}>PREVIEW WALLET CHANGES</Text>
+                {Object.entries(transferPreview.deltas).map(([id,delta])=>{const w=wallets.find(row=>row.id===id);return w?<Text key={id} style={{color:delta>=0?theme.income:theme.expense,fontWeight:'700'}}>{w.name}: {delta>=0?'+':'−'}{formatMinor(Math.abs(delta),w.currencyCode,{hideZeroDecimals:true})}</Text>:null;})}
+                <Text style={{color:theme.textMuted,fontSize:11}}>Expense reported: {formatMinor(transferPreview.expenseMinor,transferSource?.currencyCode,{hideZeroDecimals:true})} · Income: 0</Text>
+              </View>}
               <TextInput
+                accessibilityLabel="Transfer note"
+                editable={!transferring}
                 value={transferNote}
                 onChangeText={setTransferNote}
                 placeholder="Optional note"
@@ -1526,15 +1560,15 @@ export default function WalletsScreen() {
                 ]}
               />
 
-              <TextInput value={transferDate} onChangeText={setTransferDate} accessibilityLabel="Transfer date" placeholder="YYYY-MM-DD" style={[styles.input,{color:theme.textPrimary,borderColor:theme.border}]}/>
-              <Text style={{color:theme.textPrimary}}>{wallets.find(w=>w.id===fromWalletId)?.name} → {wallets.find(w=>w.id===toWalletId)?.name} · {formatMinor(parseAmountToMinor(transferAmount)??0,wallets.find(w=>w.id===fromWalletId)?.currencyCode)}</Text>
+              <TextInput value={transferDate} editable={!transferring} onChangeText={setTransferDate} accessibilityLabel="Transfer date" placeholder="YYYY-MM-DD" style={[styles.input,{color:theme.textPrimary,borderColor:theme.border}]}/>
               {transferError ? (
                 <Text style={{ color: theme.expense, fontSize: 13 }}>{transferError}</Text>
               ) : null}
 
               <View style={styles.modalBtnRow}>
                 <Pressable
-                  onPress={() => setTransferOpen(false)}
+                  onPress={() => {if(!transferRef.current)setTransferOpen(false);}}
+                  disabled={transferring}
                   style={[styles.modalBtn, { backgroundColor: theme.surfaceElevated }]}
                 >
                   <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>Cancel</Text>

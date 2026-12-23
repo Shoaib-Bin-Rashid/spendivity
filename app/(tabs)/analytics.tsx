@@ -1,4 +1,7 @@
+import {AppearancePicker} from '@/components/AppearancePicker';
 import {CategoryEditor} from '@/components/CategoryEditor';
+import {CsvImportCard} from '@/components/CsvImportCard';
+import {NextMoneyInCard} from '@/components/NextMoneyInCard';
 import {useDesktopShell} from '@/components/DesktopShell';
 import {useDraft} from '@/components/DraftMemory';
 import {EmailActions} from '@/components/EmailActions';
@@ -8,11 +11,12 @@ import {readPlans,restoreKey} from '@/domain/restore';
 import {usePreferences} from '@/components/Preferences';
 import {PreferencesForm} from '@/components/Preferences';
 import {GuestImport} from '@/components/GuestImport';
+import {ProfileCard} from '@/components/ProfileCard';
 import {localDay,dayInZone,instantInZone} from '@/domain/calendar';
 import { SyncConflictReview } from '@/store/SyncConflictReview';
 import { getSyncMeta,importGuest,rollbackRestore } from '@/data/sqlite';
 const isAppleAuthEnabled = process.env.EXPO_PUBLIC_ENABLE_APPLE_AUTH === 'true';
-import { exportLedger, readLedger, previewCsv } from '@/domain/reportsBackup';
+import { BackupLimitError, BACKUP_MAX_CHARS, checkBackupTextSize, exportLedger, readLedger, previewCsv } from '@/domain/reportsBackup';
 import { computeUnderBudgetStreak } from '@/domain/habits';
 import { router, useLocalSearchParams } from 'expo-router';
 import { categoryName, summarize } from '@/domain/reports';
@@ -88,6 +92,7 @@ export default function AnalyticsScreen() {
     refreshLocal,
     allWallets:wallets,
     activeWallet,
+    setActiveWalletId,
     transactions,
     user,
     isCloudConfigured,
@@ -443,23 +448,26 @@ export default function AnalyticsScreen() {
           setExportStatus('File sharing unavailable on this device.');
         }
       }
-    } catch {
-      setExportStatus('Could not prepare the export. Check the records and try again.');
+    } catch (error) {
+      setExportStatus(error instanceof BackupLimitError ? 'Ledger is too large for one restorable JSON backup. Records remain on this device; CSV reports do not replace a backup.' : 'Could not prepare the export. Check the records and try again.');
     }
   };
 
   const previewBackup = () => {
     setExportStatus(null);
+    setVerified(null);
+    setCsvRows(null);
     try {
+      checkBackupTextSize(rawBackup);
       if (!rawBackup.trimStart().startsWith('{')) {
         setCsvRows(previewCsv(rawBackup));
         return;
       }
       const preview = readLedger(rawBackup);
       setVerified(preview);
-    } catch {
+    } catch (error) {
       setVerified(null);
-      setExportStatus('Invalid backup. Check version, dates, amounts and wallet links.');
+      setExportStatus(error instanceof BackupLimitError ? error.message : 'Invalid backup. Check version, dates, amounts and wallet links.');
     }
   };
   const confirmRestore = async () => {
@@ -618,6 +626,8 @@ export default function AnalyticsScreen() {
                 <Pressable
                   key={id}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  aria-pressed={active}
                   onPress={() => setInsightsView(id)}
                   style={{
                     flex: 1,
@@ -630,7 +640,7 @@ export default function AnalyticsScreen() {
                   <Text
                     numberOfLines={1}
                     style={{
-                      color: active ? '#FFFFFF' : theme.textSecondary,
+                      color: active ? theme.onAccent : theme.textSecondary,
                       fontSize: 13,
                       fontWeight: '700',
                     }}
@@ -653,9 +663,11 @@ export default function AnalyticsScreen() {
             <MoneyTools
               section={moneyToolSection}
               onClose={() => router.replace('/')}
-              onLoad={(expression) => {
-                writeDraft(expression);
-                editDraft({ walletId: activeWallet?.id ?? '', note: '', category: '' });
+              onLoad={(draft) => {
+                if (!wallets.some(w=>w.id===draft.walletId&&!w.archived&&!w.deletedAt&&w.userId===(user?.id??null))) return;
+                setActiveWalletId(draft.walletId);
+                writeDraft(draft.expression);
+                editDraft({ walletId:draft.walletId, note:draft.note??'', category:draft.category, direction:draft.direction });
                 draftRef.current.reset();
                 setDraftLimited(false);
                 router.replace('/');
@@ -672,6 +684,9 @@ export default function AnalyticsScreen() {
                 return (
                   <Pressable
                     key={opt.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    aria-pressed={active}
                     onPress={() => setRange(opt.id)}
                     style={[
                       styles.rangeChip,
@@ -683,7 +698,7 @@ export default function AnalyticsScreen() {
                   >
                     <Text
                       style={{
-                        color: active ? '#FFFFFF' : theme.textSecondary,
+                        color: active ? theme.onAccent : theme.textSecondary,
                         fontSize: 12,
                         fontWeight: '700',
                       }}
@@ -721,6 +736,14 @@ export default function AnalyticsScreen() {
                 <Text style={{ color: theme.textSecondary }}>
                   {from} to {to} · {summary.days} {summary.days === 1 ? 'day' : 'days'}
                 </Text>
+                {/* SP-BUD-01: Optional Next Money-In & Fixed Costs Reserve card */}
+                <NextMoneyInCard
+                  wallet={activeWallet??undefined}
+                  currencyCode={currency}
+                  eligibleBalanceMinor={activeWallet ? computeWalletBalanceMinor(activeWallet.id, transactions) : summary.net}
+                  todayIso={todayIso}
+                  scopeLabel={activeWallet ? `${activeWallet.name} (${currency})` : `All wallets (${currency})`}
+                />
                 {/* Summary Cards */}
                 <View style={styles.statsRow}>
                   <View
@@ -740,7 +763,7 @@ export default function AnalyticsScreen() {
                       { backgroundColor: theme.surface, borderColor: theme.border },
                     ]}
                   >
-                    <Text style={[styles.statLabel, { color: theme.textMuted }]}>EARNED</Text>
+                    <Text style={[styles.statLabel, { color: theme.textMuted }]}>{summary.refundIncome>0?'INCOME':'EARNED'}</Text>
                     <Text style={[styles.statValue, { color: theme.income }]}>
                       {formatMinor(summary.earnedIncome, currency, { hideZeroDecimals: true })}
                     </Text>
@@ -756,6 +779,7 @@ export default function AnalyticsScreen() {
                   {(
                     [
                       ['Net income', summary.net],
+                      ...(summary.refundIncome>0?([['Earned excluding refunds',summary.ordinaryIncome],['Refunds included',summary.refundIncome]] as const):[]),
                       ['Spent per day', summary.daily],
                       ['Highest expense', summary.highest],
                     ] as const
@@ -970,6 +994,9 @@ export default function AnalyticsScreen() {
                   return (
                     <Pressable
                       key={opt.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      aria-pressed={active}
                       onPress={() => setPreference(opt.id)}
                       style={[
                         styles.rangeChip,
@@ -983,7 +1010,7 @@ export default function AnalyticsScreen() {
                     >
                       <Text
                         style={{
-                          color: active ? '#FFFFFF' : theme.textPrimary,
+                          color: active ? theme.onAccent : theme.textPrimary,
                           fontSize: 12,
                           fontWeight: '700',
                         }}
@@ -995,6 +1022,8 @@ export default function AnalyticsScreen() {
                 })}
               </View>
 
+              <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 2 }} />
+              <AppearancePicker />
               <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 2 }} />
               <PreferencesForm />
             </View>
@@ -1089,7 +1118,7 @@ export default function AnalyticsScreen() {
                       { paddingHorizontal: 18, backgroundColor: theme.accent },
                     ]}
                   >
-                    <Text style={styles.btnText}>Save 4-Digit PIN</Text>
+                    <Text style={[styles.btnText,{color:theme.onAccent}]}>Save 4-Digit PIN</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -1112,7 +1141,7 @@ export default function AnalyticsScreen() {
                     </Text>
                     <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
                       {bioAvailable
-                        ? 'Unlock Spendly faster with fingerprint or face unlock.'
+                        ? 'Unlock Spendivity faster with fingerprint or face unlock.'
                         : 'Enroll fingerprint in device settings to enable.'}
                     </Text>
                   </View>
@@ -1232,16 +1261,22 @@ export default function AnalyticsScreen() {
                 </Text>
                 <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
               </Pressable>
-              <View
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/about')}
                 style={{
                   flexDirection: 'row',
                   justifyContent: 'space-between',
-                  paddingTop: 4,
+                  alignItems: 'center',
+                  paddingTop: 10,
+                  paddingBottom: 6,
                 }}
               >
-                <Text style={{ color: theme.textMuted, fontSize: 12 }}>Spendly</Text>
-                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v1.2.2 · Offline-First</Text>
-              </View>
+                <Text style={{ color: theme.accent, fontSize: 13.5, fontWeight: '700' }}>
+                  About Spendivity &amp; Developer
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>v2.0.0-dev · Offline-First</Text>
+              </Pressable>
             </View>
           </>
         )}
@@ -1277,7 +1312,7 @@ export default function AnalyticsScreen() {
                   >
                     <Text
                       style={{
-                        color: active ? '#FFFFFF' : theme.textSecondary,
+                        color: active ? theme.onAccent : theme.textSecondary,
                         fontSize: 12,
                         fontWeight: '700',
                       }}
@@ -1302,7 +1337,7 @@ export default function AnalyticsScreen() {
               </Text>
             </Pressable>
             <Text style={{ color: theme.textSecondary }}>
-              JSON includes wallets, transactions and local plans. Store privately. Settings, deleted rows and account details are excluded.
+              Ledger JSON includes non-deleted wallets and transactions, plus saved goals (including goal reminders), lend/borrow, recurring rules and templates. Store privately. Fixed-cost plans, standalone custom reminders, category settings, app preferences, deleted rows and account details are not included.
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -1320,6 +1355,7 @@ export default function AnalyticsScreen() {
                 Save ledger backup (JSON)
               </Text>
             </Pressable>
+            <CsvImportCard key={user?.id??'guest'} />
             {user ? (
               <Text style={{ color: theme.textSecondary }}>
                 Restore is available only in offline guest mode.
@@ -1331,16 +1367,17 @@ export default function AnalyticsScreen() {
                 </Text>
                 <Text style={{ color: theme.textSecondary }}>
                   Back up current data first. Restore adds records to the guest ledger. It skips
-                  exact matches and stops on conflicts.
+                  exact matches and stops on conflicts. Up to 50,000 transactions per JSON backup; larger inputs may be rejected before preview.
                 </Text>
                 <TextInput
                   multiline
-                  placeholder="Paste Spendly JSON or CSV"
+                  placeholder="Paste Spendivity JSON or CSV"
                   accessibilityLabel="Paste ledger backup"
                   placeholderTextColor={theme.textMuted}
                   value={rawBackup}
                   autoCorrect={false}
                   autoCapitalize="none"
+                  spellCheck={false}
                   style={[
                     styles.input,
                     {
@@ -1352,8 +1389,14 @@ export default function AnalyticsScreen() {
                   ]}
                   onChangeText={(value) => {
                     setCsvRows(null);
-                    setRawBackup(value);
                     setVerified(null);
+                    if (value.length > BACKUP_MAX_CHARS) {
+                      // Reject, never truncate into a deceptively valid partial backup.
+                      setRawBackup('');
+                      setExportStatus(new BackupLimitError().message);
+                      return;
+                    }
+                    setRawBackup(value);
                     setExportStatus(null);
                   }}
                 />
@@ -1463,6 +1506,7 @@ export default function AnalyticsScreen() {
                   {authFeedback && (
                     <Text style={{ color: theme.textSecondary }}>{authFeedback}</Text>
                   )}
+                  <ProfileCard />
                   <SyncConflictReview /><GuestImport/>{user.email&&<EmailActions email={user.email}/>}
                   {syncError ? (
                     <Text style={{ color: theme.expense, fontSize: 12 }}>{syncError}</Text>
@@ -1475,9 +1519,9 @@ export default function AnalyticsScreen() {
                       style={[styles.btn, { backgroundColor: theme.accent }]}
                     >
                       {syncState === 'syncing' ? (
-                        <ActivityIndicator color="#FFFFFF" size="small" />
+                        <ActivityIndicator color={theme.onAccent} size="small" />
                       ) : (
-                        <Text style={styles.btnText}>Sync Now</Text>
+                        <Text style={[styles.btnText,{color:theme.onAccent}]}>Sync Now</Text>
                       )}
                     </Pressable>
                     <Pressable
@@ -1563,9 +1607,9 @@ export default function AnalyticsScreen() {
                     style={[styles.btn, { backgroundColor: theme.accent }]}
                   >
                     {authLoading ? (
-                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      <ActivityIndicator color={theme.onAccent} size="small" />
                     ) : (
-                      <Text style={styles.btnText}>
+                      <Text style={[styles.btnText,{color:theme.onAccent}]}>
                         {authMode === 'signin' ? 'Sign In & Sync' : 'Create Cloud Account'}
                       </Text>
                     )}

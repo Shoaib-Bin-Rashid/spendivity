@@ -5,7 +5,7 @@ module.exports = ({ config }) => {
   const id = 'com.shoaib.spendly.' + variant;
   return {
     ...config,
-    name: variant === 'preview' ? 'Spendly Preview' : 'Spendly Dev',
+    name: variant === 'preview' ? 'Spendivity Preview' : 'Spendivity Dev',
     scheme: 'spendly-' + variant,
     android: { ...config.android, package: id },
     ios: { ...config.ios, bundleIdentifier: id },

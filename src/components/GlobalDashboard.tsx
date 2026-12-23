@@ -368,7 +368,7 @@ export function GlobalDashboard() {
               >
                 <Text
                   style={{
-                    color: active ? '#FFFFFF' : theme.textSecondary,
+                    color: active ? theme.onAccent : theme.textSecondary,
                     fontSize: 12,
                     fontWeight: '700',
                   }}
@@ -400,7 +400,7 @@ export function GlobalDashboard() {
             >
               <Text
                 style={{
-                  color: walletFilter === 'all' ? '#FFFFFF' : theme.textSecondary,
+                  color: walletFilter === 'all' ? theme.onAccent : theme.textSecondary,
                   fontSize: 12,
                   fontWeight: '700',
                 }}
@@ -426,7 +426,7 @@ export function GlobalDashboard() {
                 >
                   <Text
                     style={{
-                      color: active ? '#FFFFFF' : theme.textSecondary,
+                      color: active ? theme.onAccent : theme.textSecondary,
                       fontSize: 12,
                       fontWeight: '700',
                     }}

@@ -4,7 +4,7 @@ import {localDay,dayInZone,instantInZone} from '@/domain/calendar';
 import {isReserved} from '@/domain/effects';
 import { router, useLocalSearchParams } from 'expo-router';
 import { evaluatePost } from '@/domain/calculator';
-import { emptyFilters, matchLedger, categoryName } from '@/domain/reports';
+import { emptyFilters, matchLedger, categoryName, ledgerDateRangeError, historyLoggedTime } from '@/domain/reports';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCatalog } from '@/components/CategoryEditor';
+import { isLinkedTransferRow, LINKED_TRANSFER_EDIT_MESSAGE } from '@/domain/transfer';
 import { usePreferences } from '@/components/Preferences';
 import {
   formatCategoryValue,
@@ -103,6 +104,8 @@ export default function HistoryScreen() {
     [transactions],
   );
   const [filters, setFilters] = useState(emptyFilters);
+  const [draftFilters, setDraftFilters] = useState(emptyFilters);
+  const dateRangeError = ledgerDateRangeError(draftFilters);
   const [showFilters, setShowFilters] = useState(false);
   const [editWallet, setEditWallet] = useState('');
   const [actionError, setActionError] = useState('');
@@ -135,6 +138,27 @@ export default function HistoryScreen() {
     [transactions, filters, filterType, query, walletMap, reviewMode],
   );
 
+  const draftResultCount = useMemo(
+    () => showFilters && !dateRangeError ? transactions.filter(tx =>
+      (!reviewMode || isUncategorizedReviewable(tx)) &&
+      matchLedger(tx, draftFilters, filterType, query.trim(), walletMap)
+    ).length : 0,
+    [showFilters,dateRangeError,transactions,draftFilters,filterType,query,walletMap,reviewMode],
+  );
+  const openFilters = () => {
+    setDraftFilters(filters);
+    setShowFilters(true);
+  };
+  const cancelFilters = () => {
+    setDraftFilters(filters);
+    setShowFilters(false);
+  };
+  const applyFilters = () => {
+    if(ledgerDateRangeError(draftFilters))return;
+    setFilters(draftFilters);
+    setShowFilters(false);
+  };
+
   const quickAssignCategory = async (tx: Transaction, nextCategory: string) => {
     if (quickAssignRef.current || actionLock.current) return;
     quickAssignRef.current = true;
@@ -161,6 +185,7 @@ export default function HistoryScreen() {
 
   const toggleSelection = (tx: Transaction) => {
     if (tx.type === 'transfer' || isReserved(tx.category) || actionLock.current) return;
+    if(isLinkedTransferRow(tx,transactions)){setActionError(LINKED_TRANSFER_EDIT_MESSAGE);return;}
     setSelection((existing) => {
       const next = new Map(existing);
       if (next.has(tx.id)) next.delete(tx.id);
@@ -195,6 +220,7 @@ export default function HistoryScreen() {
 
   const openEditModal = (tx: Transaction) => {
     if (isReserved(tx.category)) return;
+    if(isLinkedTransferRow(tx,transactions)){setActionError(LINKED_TRANSFER_EDIT_MESSAGE);return;}
     setEditWallet(tx.walletId);
     setEditingTx(tx);
     setEditAmount(minorToInputString(tx.amountMinor));
@@ -209,6 +235,7 @@ export default function HistoryScreen() {
     setDeleted([]);
     setQuery('');
     setFilters(emptyFilters);
+    setDraftFilters(emptyFilters);
     setSelection(null);
     setShowFilters(false);
     setBulkName('');
@@ -217,7 +244,7 @@ export default function HistoryScreen() {
 
   useEffect(() => {
     if (categories === '1') {
-      setShowFilters(true);
+      openFilters();
       router.setParams({ categories: '' });
     }
     if (editId) {
@@ -321,6 +348,7 @@ export default function HistoryScreen() {
     const opening = isReserved(item.category);
     const selected = selection?.has(item.id);
     const date = localDay(item);
+    const loggedTime = historyLoggedTime(item,wallet?.timeZone);
     const previous = filtered[index - 1];
     return (
       <View>
@@ -353,6 +381,7 @@ export default function HistoryScreen() {
                 ? `${wallet?.name ?? 'Wallet'} → ${targetWallet?.name ?? 'Wallet'}`
                 : (wallet?.name ?? 'Wallet')}
             </Text>
+            {loggedTime ? <Text style={[styles.exprTag,{color:theme.textSecondary}]}>{loggedTime}</Text> : null}
             {item.expression ? (
               <Text style={[styles.exprTag, { color: theme.textMuted }]}>
                 Calc: {item.expression}
@@ -398,7 +427,7 @@ export default function HistoryScreen() {
                 <Pressable
                   onPress={() => void runAction(() => handleDelete(item.id))}
                   accessibilityRole="button"
-                  accessibilityLabel="Delete transaction"
+                  accessibilityLabel={isLinkedTransferRow(item,transactions)?"Delete transfer and charge":"Delete transaction"}
                   style={styles.iconActionBtn}
                 >
                   <Ionicons name="trash-outline" size={16} color={theme.textMuted} />
@@ -414,9 +443,9 @@ export default function HistoryScreen() {
             contentContainerStyle={{ gap: 6, paddingTop: 8 }}
           >
             {(isIncome
-              ? (['Salary', 'Freelancing', 'Business', 'Family Support', 'Other Income'] as const)
+              ? (['Salary', 'Freelancing', 'Business', 'Family Support', 'Refund', 'Other Income'] as const)
               : (['Food', 'Transport', 'Shopping', 'Bills', 'Personal', 'Other'] as const)
-            ).map((cat) => {
+            ).filter(cat=>(isIncome?incomeNames:expenseNames).includes(cat)).map((cat) => {
               const st = getCategoryStyle(cat, isIncome ? 'income' : 'expense', catalog);
               const isSelected = assigningChip === `${item.id}:${cat}`;
               return (
@@ -505,6 +534,7 @@ export default function HistoryScreen() {
         )
       : [];
 
+  const editingLoggedTime = editingTx ? historyLoggedTime(editingTx,walletMap.get(editingTx.walletId)?.timeZone) : null;
   const pageBg = inDesktopShell ? (theme.isDark ? '#000000' : '#F3F5F8') : theme.bg;
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
@@ -531,7 +561,7 @@ export default function HistoryScreen() {
           >
             <Text style={{ color: actionText }}>{selection ? 'Cancel' : 'Select'}</Text>
           </Pressable>
-          <Pressable style={styles.iconActionBtn} onPress={() => setShowFilters(true)}>
+          <Pressable style={styles.iconActionBtn} onPress={openFilters}>
             <Text style={{ color: actionText }}>
               {Object.values(filters).some(Boolean) ? 'Filters •' : 'Filters'}
             </Text>
@@ -560,7 +590,7 @@ export default function HistoryScreen() {
             </Pressable>
           </View>
         )}
-        <Modal visible={showFilters} transparent onRequestClose={() => setShowFilters(false)}>
+        <Modal visible={showFilters} transparent onRequestClose={cancelFilters}>
           <KeyboardAvoidingView
             style={styles.modalBackdrop}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -578,14 +608,14 @@ export default function HistoryScreen() {
                     <Pressable
                       key={w.id}
                       style={styles.iconActionBtn}
-                      onPress={() => setFilters({ ...filters, wallet: w.id })}
+                      onPress={() => setDraftFilters({ ...draftFilters, wallet: w.id })}
                     >
                       <Text
                         style={{
-                          color: filters.wallet === w.id ? actionText : theme.textSecondary,
+                          color: draftFilters.wallet === w.id ? actionText : theme.textSecondary,
                         }}
                       >
-                        {filters.wallet === w.id ? '✓ ' : ''}
+                        {draftFilters.wallet === w.id ? '✓ ' : ''}
                         {w.name}
                       </Text>
                     </Pressable>
@@ -601,8 +631,8 @@ export default function HistoryScreen() {
                   return (
                     <TextInput
                       key={key}
-                      value={filters[key]}
-                      onChangeText={(v) => setFilters({ ...filters, [key]: v })}
+                      value={draftFilters[key]}
+                      onChangeText={(v) => setDraftFilters({ ...draftFilters, [key]: v })}
                       placeholder={label}
                       accessibilityLabel={label}
                       placeholderTextColor={theme.textMuted}
@@ -613,6 +643,9 @@ export default function HistoryScreen() {
                     />
                   );
                 })}
+                {dateRangeError ? <Text accessibilityRole="alert" style={{ color: theme.expense }}>
+                  {dateRangeError} Previous filters are unchanged.
+                </Text> : null}
                 <Text style={{ color: theme.textPrimary, fontWeight: '600' }}>Categories</Text>
                 <Text style={{ color: theme.textSecondary }}>
                   Filter by category, then use Select to reassign entries or create a new category.
@@ -623,29 +656,33 @@ export default function HistoryScreen() {
                       key={name}
                       style={[
                         styles.catChip,
-                        { borderColor: filters.category === name ? theme.accent : theme.border },
+                        { borderColor: draftFilters.category === name ? theme.accent : theme.border },
                       ]}
                       onPress={() =>
-                        setFilters({ ...filters, category: filters.category === name ? '' : name })
+                        setDraftFilters({ ...draftFilters, category: draftFilters.category === name ? '' : name })
                       }
                     >
                       <Text
                         style={{
-                          color: filters.category === name ? actionText : theme.textSecondary,
+                          color: draftFilters.category === name ? actionText : theme.textSecondary,
                         }}
                       >
-                        {filters.category === name ? '✓ ' : ''}
+                        {draftFilters.category === name ? '✓ ' : ''}
                         {name}
                       </Text>
                     </Pressable>
                   ))}
                 </View>
                 <View style={styles.toolbar}>
-                  <Pressable style={styles.iconActionBtn} onPress={() => setFilters(emptyFilters)}>
+                  <Pressable style={styles.iconActionBtn} onPress={() => setDraftFilters(emptyFilters)}>
                     <Text style={{ color: theme.textPrimary }}>Reset</Text>
                   </Pressable>
-                  <Pressable style={styles.iconActionBtn} onPress={() => setShowFilters(false)}>
-                    <Text style={{ color: actionText }}>Show {filtered.length} results</Text>
+                  <Pressable accessibilityRole="button" style={styles.iconActionBtn} onPress={cancelFilters}>
+                    <Text style={{ color: theme.textSecondary }}>Cancel</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{disabled: Boolean(dateRangeError)}}
+                    disabled={Boolean(dateRangeError)} style={styles.iconActionBtn} onPress={applyFilters}>
+                    <Text style={{ color: dateRangeError ? theme.textMuted : actionText }}>{dateRangeError ? 'Fix date range' : `Show ${draftResultCount} results`}</Text>
                   </Pressable>
                 </View>
               </ScrollView>
@@ -677,6 +714,10 @@ export default function HistoryScreen() {
             return (
               <Pressable
                 key={f}
+                accessibilityRole="button"
+                accessibilityLabel={f.charAt(0).toUpperCase()+f.slice(1)+' transactions'}
+                accessibilityState={{selected:active}}
+                aria-pressed={active}
                 onPress={() => setFilterType(f)}
                 style={[
                   styles.filterChip,
@@ -687,7 +728,7 @@ export default function HistoryScreen() {
                 ]}
               >
                 <Text
-                  style={[styles.filterText, { color: active ? '#FFFFFF' : theme.textSecondary }]}
+                  style={[styles.filterText, { color: active ? theme.onAccent : theme.textSecondary }]}
                 >
                   {f.charAt(0).toUpperCase() + f.slice(1)}
                 </Text>
@@ -1125,6 +1166,9 @@ export default function HistoryScreen() {
                     },
                   ]}
                 />
+                {editingLoggedTime && editingTx && editDate===localDay(editingTx) ? (
+                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>{editingLoggedTime} · original saved time</Text>
+                ) : null}
               </View>
 
               {editError ? (

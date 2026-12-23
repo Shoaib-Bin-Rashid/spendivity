@@ -2,8 +2,11 @@ import {catalogKey,recategorize} from '@/domain/categories';
 import {additions,checkPlans,hasChanges,restoreKey,validateRollback,writePlans,type Bundle} from '@/domain/restore';
 import {Periods} from '@/domain/periods';
 import {mapGuestCopy} from './commit';
+import {csvCommitIntent,csvReceiptResult,checkCsvRevision,type CsvCommitResult} from './csvCommit';
+import type {CsvImportBatch} from '@/domain/csvImport';
 import type {PlanWrite} from './commit';
-import { checkDuplicate, validateGuestImport, validateDestination, verifyRetry } from './commit';
+import { checkDuplicate, validateGuestImport, validateDestination, verifyRetry, verifyTransferRetry } from './commit';
+import { assertTransferPair, linkedTransferRows, LINKED_TRANSFER_EDIT_MESSAGE, transferCompanionId, transferFeeDraftId } from '@/domain/transfer';
 import * as SQLite from 'expo-sqlite';
 import type { SyncStatus, Transaction, Wallet } from '@/domain/types';
 
@@ -331,7 +334,16 @@ async function checkWallets(db: SQLite.SQLiteDatabase, tx: Transaction,historica
   const rows = (await db.getAllAsync<WalletRow>(
     'SELECT * FROM wallets WHERE id IN (?, ?)', [tx.walletId, tx.transferWalletId]
   )).map(mapWalletRow);
-  validateDestination(tx, rows.find(w => w.id === tx.walletId), rows.find(w => w.id === tx.transferWalletId),historical);
+  const source=rows.find(w => w.id === tx.walletId);
+  validateDestination(tx, source, rows.find(w => w.id === tx.transferWalletId),historical);
+  return source;
+}
+
+async function transferRowsInDb(db:SQLite.SQLiteDatabase,row:Transaction){
+ const companionId=transferCompanionId(row);
+ if(!companionId)return [row];
+ const companion=await db.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id=?',[companionId]);
+ return linkedTransferRows(row,companion?mapTransactionRow(companion):undefined);
 }
 
 export async function commitTransaction(tx: Transaction, plan?:PlanWrite): Promise<Transaction> {
@@ -350,10 +362,55 @@ export async function commitTransaction(tx: Transaction, plan?:PlanWrite): Promi
   return saved;
 }
 
+/** Explicit reviewed batch; receipt and every row commit or roll back together. */
+export async function commitCsvImport(batch:CsvImportBatch,owner:string|null):Promise<CsvCommitResult>{
+ const {key,value,rows,ids}=csvCommitIntent(batch,owner);
+ const db=await getDb();let result:CsvCommitResult={count:rows.length,alreadyCommitted:false};
+ await db.withExclusiveTransactionAsync(async conn=>{
+   const receipt=await conn.getFirstAsync<{value:string}>('SELECT value FROM sync_meta WHERE key=?',[key]);
+   const retry=csvReceiptResult(receipt?.value,value,rows.length);
+   if(retry){result=retry;return;}
+   const marks=[...ids].map(()=>'?').join(',');
+   const touches=[...ids];
+   const wallets=(await conn.getAllAsync<WalletRow>('SELECT * FROM wallets WHERE id IN ('+marks+')',touches)).map(mapWalletRow);
+   const current=(await conn.getAllAsync<TransactionRow>('SELECT * FROM transactions WHERE user_id IS ? AND (wallet_id IN ('+marks+') OR transfer_wallet_id IN ('+marks+'))',[owner,...touches,...touches])).map(mapTransactionRow);
+   checkCsvRevision(batch,rows,wallets,current);
+   for(const row of rows){
+     // Never use upsert as the conflict decision; it could overwrite a synced row.
+     if(await conn.getFirstAsync<{id:string}>('SELECT id FROM transactions WHERE id=?',[row.id]))throw Error('CSV entry ID conflict. No changes saved.');
+     await upsertTransactionInDb(conn,row);
+   }
+   await writeMeta(conn,key,value,null);
+ });
+ return result;
+}
+
+/** Write transfer principal and charge in the same exclusive SQLite transaction. */
+export async function commitTransferTransaction(tx:Transaction,fee:Transaction|null):Promise<Transaction>{
+ assertTransferPair(tx,fee);
+ const db=await getDb();
+ let saved=tx;
+ await db.withExclusiveTransactionAsync(async conn=>{
+   const prior=await conn.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id = ?',[tx.id]);
+   const priorFee=await conn.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id = ?',[transferFeeDraftId(tx.id)]);
+   if(prior||priorFee){saved=verifyTransferRetry(prior?mapTransactionRow(prior):undefined,priorFee?mapTransactionRow(priorFee):undefined,tx,fee);return;}
+   const source=await checkWallets(conn,tx);
+   if(fee){
+     const charged=await checkWallets(conn,fee);
+     if(!source||!charged||source.currencyCode!==charged.currencyCode)throw Error('Fee wallet must match transfer currency.');
+   }
+   await upsertTransactionInDb(conn,tx);
+   if(fee)await upsertTransactionInDb(conn,fee);
+ });
+ return saved;
+}
+
 export async function updateLocalTransactionIfActive(tx: Transaction, expected: string): Promise<boolean> {
   const db = await getDb();
   let changed = false;
   await db.withExclusiveTransactionAsync(async conn => {
+    const old=await conn.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id=?',[tx.id]);
+    if(old&&(await transferRowsInDb(conn,mapTransactionRow(old))).length>1)throw Error(LINKED_TRANSFER_EDIT_MESSAGE);
     await checkWallets(conn, tx);
     const result = await conn.runAsync(
       `UPDATE transactions
@@ -398,38 +455,28 @@ export async function softDeleteLocalWallet(
   if (!result.changes) throw new Error('Keep one wallet. Only empty wallets without history can be removed.');
 }
 
-export async function softDeleteLocalTransaction(
-  id: string,
-  timestampIso: string, owner: string | null, expected?:string
-): Promise<void> {
-  const db = await getDb();
-  const change=await db.runAsync(
-    `UPDATE transactions
-     SET deleted_at = ?, updated_at = ?, sync_status = 'pending'
-     WHERE id = ? AND user_id IS ? AND deleted_at IS NULL AND (? IS NULL OR updated_at=?)`,
-    [timestampIso, timestampIso, id, owner,expected??null,expected??null]
-  );
-  if(!change.changes)throw new Error('Transaction changed. Refresh History.');
+/** A linked transfer is deleted/restored together with its charge. */
+async function tombstoneTransaction(id:string,timestampIso:string,owner:string|null,restore:boolean,expected?:string){
+ const db=await getDb();
+ await db.withExclusiveTransactionAsync(async conn=>{
+   const found=await conn.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id=?',[id]);
+   const current=found?mapTransactionRow(found):undefined;
+   if(!current||current.userId!==owner||Boolean(current.deletedAt)!==restore||(expected&&current.updatedAt!==expected))throw Error('Transaction changed. Refresh History.');
+   const rows=await transferRowsInDb(conn,current);
+   if(rows.some(row=>Boolean(row.deletedAt)!==restore))throw Error('Linked transfer is out of sync. Refresh History.');
+   const timestamp=rows.length>1?new Date(Math.max(Date.parse(timestampIso),...rows.map(row=>Date.parse(row.updatedAt)+1))).toISOString():timestampIso;
+   for(const row of rows){
+     if(restore)await checkWallets(conn,{...row,deletedAt:null},true);
+     const changed=await conn.runAsync("UPDATE transactions SET deleted_at=?,updated_at=?,sync_status='pending' WHERE id=? AND user_id IS ? AND updated_at=?",[restore?null:timestamp,timestamp,row.id,owner,row.updatedAt]);
+     if(!changed.changes)throw Error('Transaction changed. Refresh History.');
+   }
+ });
 }
-
-export async function restoreLocalTransaction(
-  id: string,
-  timestampIso: string, owner: string | null
-): Promise<void> {
-  const db = await getDb();
-  // Only restore if both source wallet and optional transfer target wallet are still active
-  const change=await db.runAsync(
-    `UPDATE transactions
-     SET deleted_at = NULL, updated_at = ?, sync_status = 'pending'
-     WHERE id = ? AND user_id IS ? AND deleted_at IS NOT NULL
-       AND EXISTS (SELECT 1 FROM wallets w WHERE w.id = transactions.wallet_id AND w.deleted_at IS NULL)
-       AND (
-         transfer_wallet_id IS NULL
-         OR EXISTS (SELECT 1 FROM wallets tw WHERE tw.id = transactions.transfer_wallet_id AND tw.deleted_at IS NULL)
-       )`,
-    [timestampIso, id, owner]
-  );
-  if(!change.changes)throw new Error('Transaction changed. Refresh History.');
+export async function softDeleteLocalTransaction(id:string,timestampIso:string,owner:string|null,expected?:string):Promise<void>{
+ await tombstoneTransaction(id,timestampIso,owner,false,expected);
+}
+export async function restoreLocalTransaction(id:string,timestampIso:string,owner:string|null):Promise<void>{
+ await tombstoneTransaction(id,timestampIso,owner,true);
 }
 
 export async function listPendingWalletsForUser(
@@ -589,7 +636,9 @@ export async function assignCategory(owner:string|null,selection:ReadonlyMap<str
  await db.withExclusiveTransactionAsync(async conn=>{
    for(const [id,expected] of selection){
      const row=await conn.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id=?',[id]);
-     const changed=recategorize(row?mapTransactionRow(row):undefined,owner,expected,name);
+     const previous=row?mapTransactionRow(row):undefined;
+     if(previous&&(await transferRowsInDb(conn,previous)).length>1)throw Error(LINKED_TRANSFER_EDIT_MESSAGE);
+     const changed=recategorize(previous,owner,expected,name);
      await conn.runAsync("UPDATE transactions SET category=?,updated_at=?,sync_status='pending' WHERE id=?",[changed.category,changed.updatedAt,id]);
    }
    if(catalog)await writeMeta(conn,catalogKey(owner),catalog.value,catalog.expected);

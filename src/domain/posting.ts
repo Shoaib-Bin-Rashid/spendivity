@@ -37,3 +37,22 @@ export class DraftCommit {
    }
  }
 }
+
+/** Event-time draft input. React renders a snapshot, but consecutive button
+ * events (or a final digit followed immediately by Spend) must read the
+ * latest accepted input, even when React batches or defers a render. Keep
+ * DraftCommit mutations outside React state updaters, which may run twice. */
+export class DraftInput {
+ private state:Readonly<{expression:string;limited:boolean}>={expression:'',limited:false};
+ constructor(private readonly commit:DraftCommit){}
+ read(){return this.state;}
+ write(expression:string){
+   return this.state={...this.state,expression};
+ }
+ setLimited(limited:boolean){
+   return this.state={...this.state,limited};
+ }
+ key(token:CalcToken){
+   return this.state=this.commit.key(this.state.expression,token);
+ }
+}

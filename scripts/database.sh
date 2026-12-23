@@ -39,7 +39,10 @@ values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-11111111
 \i supabase/migrations/0003_calendar.sql
 \i supabase/migrations/0004_wallet_history.sql
 \i supabase/migrations/0005_account_removal.sql
+\i supabase/migrations/0006_transfer_wallet_index.sql
+\i supabase/migrations/0007_groups_v2.sql
 grant select,insert,update,delete on wallets,transactions to authenticated,anon;
+grant select,insert,update,delete on profiles,friend_requests,friendships,groups,group_members,group_entries,group_entry_payers,group_entry_splits,group_requests,group_issues,group_issue_comments,group_audit_log to authenticated,anon;
 set role authenticated;
 set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
 do $$
@@ -61,11 +64,48 @@ end $$;
 set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
 do $$begin
   if exists(select from transactions) or exists(select from wallets) then raise exception 'Partition mismatch'; end if;
-  insert into wallets(user_id,name,kind,budget_start_date,budget_end_date)
-    values(auth.uid(),'Bank','bank',current_date,current_date);
+  insert into wallets(id,user_id,name,kind,budget_start_date,budget_end_date)
+    values('cccccccc-cccc-4ccc-8ccc-cccccccccccc',auth.uid(),'Bank','bank',current_date,current_date);
   if (select count(*) from wallets)<>1 then raise exception 'Missing wallet'; end if;
   update transactions set deleted_at=now();
   if found then raise exception 'Unexpected update'; end if;
+end $$;
+-- Groups V2 RLS & RPC boundary verification (User 1 creates, User 2 joins via code, outsider blocked, creator-only issue resolve)
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+do $$
+declare gid uuid;
+begin
+  gid := public.create_group_atomic('Saint Martin Test','trip','BDT','Shoaib','K7M9P2');
+  if (select count(*) from groups where id = gid) <> 1 then raise exception 'Creator locked out of group'; end if;
+end $$;
+set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+do $$
+declare gid uuid; iss_id uuid;
+begin
+  if exists(select from groups) then raise exception 'Outsider saw private group before joining'; end if;
+  gid := public.join_group_by_code('k7m9p2', 'Rakib');
+  if (select count(*) from groups where id = gid) <> 1 then raise exception 'Joined member cannot read group'; end if;
+  insert into group_issues(group_id, case_number, type, title, created_by_user_id)
+    values (gid, 1, 'incorrect_amount', 'Check bill', auth.uid()) returning id into iss_id;
+end $$;
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+do $$
+declare iss_id uuid;
+begin
+  select id into strict iss_id from group_issues limit 1;
+  begin
+    perform public.resolve_group_issue(iss_id);
+    raise exception 'Manager resolved another members issue';
+  exception when others then null;
+  end;
+end $$;
+set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+do $$
+declare iss_id uuid;
+begin
+  select id into strict iss_id from group_issues limit 1;
+  perform public.resolve_group_issue(iss_id);
+  if (select status from group_issues where id = iss_id) <> 'resolved' then raise exception 'Creator could not resolve own issue'; end if;
 end $$;
 do $$begin
   begin
@@ -80,6 +120,6 @@ end $$;
 reset request.jwt.claim.sub;
 set role anon;
 do $$begin
-  if exists(select from wallets) or exists(select from transactions) then raise exception 'Anonymous visibility'; end if;
+  if exists(select from wallets) or exists(select from transactions) or exists(select from groups) or exists(select from profiles) then raise exception 'Anonymous visibility'; end if;
 end $$;
 SQL

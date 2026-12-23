@@ -22,41 +22,15 @@ interface SpendlyWidgetNative {
   ) => void;
 }
 
-let lastSnapshotKey = '';
-
-/**
- * Pushes the active wallet balance summary to the native Android Home-Screen Widget.
- * Safe no-op on Web, iOS, Expo Go, and unit tests.
- */
-export function syncHomeWidget(snapshot: HomeWidgetSnapshot): void {
+/** Always send a generic redacted snapshot until native launcher privacy has
+ * been verified. Also overwrites any snapshot in older native builds. */
+export function refreshPrivateHomeWidget(): void {
   if (Platform.OS !== 'android') return;
   const nativeMod = NativeModules.SpendlyWidget as SpendlyWidgetNative | undefined;
   if (!nativeMod || typeof nativeMod.updateWidget !== 'function') return;
-
-  const key = [
-    snapshot.walletName,
-    snapshot.balanceText,
-    snapshot.badgeText,
-    snapshot.leftLabel,
-    snapshot.leftValue,
-    snapshot.rightLabel,
-    snapshot.rightValue,
-  ].join('\u0000');
-
-  if (key === lastSnapshotKey) return;
-  lastSnapshotKey = key;
-
   try {
-    nativeMod.updateWidget(
-      snapshot.walletName,
-      snapshot.balanceText,
-      snapshot.badgeText,
-      snapshot.leftLabel,
-      snapshot.leftValue,
-      snapshot.rightLabel,
-      snapshot.rightValue
-    );
+    nativeMod.updateWidget('Spendivity','••••','Private','SPENT TODAY','••••','DAILY BUDGET','••••');
   } catch {
-    // Never interrupt wallet rendering on widget bridge errors
+    // Never interrupt the app when the optional native module is unavailable.
   }
 }

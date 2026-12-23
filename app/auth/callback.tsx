@@ -57,7 +57,7 @@ export default function OAuthCallbackScreen() {
             onPress={() => router.replace('/(tabs)')}
             style={[styles.btn, { backgroundColor: theme.accent }]}
           >
-            <Text style={styles.btnText}>Return to Spendly</Text>
+            <Text style={styles.btnText}>Return to Spendivity</Text>
           </Pressable>
         </View>
       </View>

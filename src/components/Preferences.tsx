@@ -358,7 +358,7 @@ export function PreferencesForm() {
               >
                 <Text
                   style={{
-                    color: active ? '#FFFFFF' : t.textPrimary,
+                    color: active ? t.onAccent : t.textPrimary,
                     fontWeight: '700',
                     fontSize: 13,
                   }}
@@ -404,7 +404,7 @@ export function PreferencesForm() {
               >
                 <Text
                   style={{
-                    color: active ? '#FFFFFF' : t.textPrimary,
+                    color: active ? t.onAccent : t.textPrimary,
                     fontWeight: '700',
                     fontSize: 13,
                   }}
@@ -459,7 +459,7 @@ export function PreferencesForm() {
                   >
                     <Text
                       style={{
-                        color: active ? '#FFFFFF' : t.textPrimary,
+                        color: active ? t.onAccent : t.textPrimary,
                         fontWeight: '700',
                         fontSize: 12,
                       }}
@@ -499,7 +499,7 @@ export function PreferencesForm() {
                   justifyContent: 'center',
                 }}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Add</Text>
+                <Text style={{ color: t.onAccent, fontWeight: '700', fontSize: 13 }}>Add</Text>
               </Pressable>
             </View>
           </View>

@@ -1,5 +1,4 @@
 import { usePreferences } from '@/components/Preferences';
-import { evaluatePost } from '@/domain/calculator';
 import { dayInZone, instantInZone, wallTime } from '@/domain/calendar';
 import {
   category as categorySchema,
@@ -10,6 +9,7 @@ import {
   suggestCategory,
 } from '@/domain/categories';
 import { isReserved } from '@/domain/effects';
+import { parseTransferField, prepareTransfer } from '@/domain/transfer';
 import { formatMinor } from '@/domain/money';
 import { generateUuidV4, type Transaction } from '@/domain/types';
 import { useSpendly } from '@/store/SpendlyContext';
@@ -33,8 +33,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryEditor, useCatalog } from './CategoryEditor';
 import { MoneyTools } from './MoneyTools';
+import { getSyncMeta } from '@/data/sqlite';
+import { planKey } from '@/domain/restore';
+import { quickDebtDraft, type Debt, type TemplateDraft } from '@/domain/planning';
 
-export type Details = { walletId: string; note: string; category: string; occurredAt?: string };
+export type Details = { walletId: string; note: string; category: string; occurredAt?: string; direction?: 'expense' | 'income' };
 
 const groups = [
   [
@@ -77,6 +80,7 @@ export function HomeSheet({
   amount,
   expression,
   onTransferComplete,
+  onDebtComplete,
 }: {
   amount: number;
   expression?: string;
@@ -84,12 +88,13 @@ export function HomeSheet({
   details: Details;
   apply: (v: Details) => void;
   close: () => void;
-  load: (expr: string) => void;
+  load: (draft: TemplateDraft) => void;
   onTransferComplete?: (tx: Transaction, destWalletName: string) => void;
+  onDebtComplete?: (tx: Transaction) => void;
 }) {
   const t = useSpendlyTheme();
   const reducedMotion = useReducedMotion();
-  const { wallets, transactions, addTransaction } = useSpendly();
+  const { wallets, transactions, addTransaction, todayIso } = useSpendly();
   const insets = useSafeAreaInsets();
   const [section, set] = useState<Section>(initial);
   const [draft, change] = useState(details);
@@ -108,9 +113,54 @@ export function HomeSheet({
       : ''
   );
   const [transferNote, setTransferNote] = useState('');
+  const [transferFeeText, setTransferFeeText] = useState('');
+  const [transferFeeWalletId, setTransferFeeWalletId] = useState<string>(sourceWallet?.id ?? '');
+  const [showFeeWalletPicker, setShowFeeWalletPicker] = useState(false);
   const [transferring, setTransferring] = useState(false);
+  const sameCurrencyWallets = wallets.filter((w) => w.currencyCode === sourceWallet?.currencyCode);
+  const feeWallet =
+    sameCurrencyWallets.find((w) => w.id === transferFeeWalletId) ?? sourceWallet;
+  const feeMinor = parseTransferField(transferFeeText,true)?.minor ?? 0;
+  const transferPreview = (() => {
+    try {
+      return prepareTransfer(sourceWallet,sameCurrencyTargets.find(w=>w.id===transferToId),feeWallet,transferAmountText,transferFeeText);
+    } catch {
+      return null;
+    }
+  })();
   const transferDraftId = useRef(generateUuidV4());
   const transferLock = useRef(false);
+  const debtId = useRef(generateUuidV4());
+  const [debtDirection, setDebtDirection] = useState<Debt['direction'] | null>(null);
+  const [personName, setPersonName] = useState('');
+  const [debtBusy, setDebtBusy] = useState(false);
+  function chooseDebt(direction: Debt['direction']) {
+    if (transferLock.current) return;
+    setDebtDirection(direction);
+    setPersonName('');
+    fail('');
+  }
+  async function commitDebt() {
+    if (transferLock.current || !debtDirection || !sourceWallet) return;
+    if (!personName.trim()) { fail('Enter a person name.'); return; }
+    if (amount <= 0) { fail('Enter an amount on the calculator first.'); return; }
+    transferLock.current = true;
+    setDebtBusy(true);
+    fail('');
+    try {
+      const key = planKey(sourceWallet,'debt');
+      const expected = await getSyncMeta(key);
+      const {value,principal} = quickDebtDraft({id:debtId.current,walletId:sourceWallet.id,direction:debtDirection,name:personName,amount,due:todayIso},expected);
+      const tx = await addTransaction({...principal,plan:{key,expected,value}});
+      onDebtComplete?.(tx);
+      close();
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Could not confirm loan. Retry the same action.');
+    } finally {
+      setDebtBusy(false);
+      transferLock.current = false;
+    }
+  }
   const date = details.occurredAt ? new Date(details.occurredAt) : new Date();
   const [when, setWhen] = useState(() =>
     wallTime(date.toISOString(), wallets.find((w) => w.id === details.walletId)?.timeZone)
@@ -133,6 +183,7 @@ export function HomeSheet({
   }, [reducedMotion, progress]);
 
   const animateClose = () => {
+    if (transferLock.current) return;
     if (reducedMotion) {
       close();
       return;
@@ -172,24 +223,21 @@ export function HomeSheet({
       fail('Select a destination wallet in the same currency.');
       return;
     }
-    const evaluated = evaluatePost(transferAmountText);
-    if (!evaluated.ok) {
-      fail('Enter a valid transfer amount greater than zero.');
-      return;
-    }
     transferLock.current = true;
     setTransferring(true);
     fail('');
     try {
+      const plan=prepareTransfer(sourceWallet,dest,feeWallet,transferAmountText,transferFeeText);
       const tx = await addTransaction({
         walletId: sourceWallet.id,
         transferWalletId: dest.id,
         type: 'transfer',
-        amountMinor: evaluated.minor,
-        expression: expression && amount === evaluated.minor ? expression : evaluated.cleanedExpression,
+        amountMinor: plan.amount.minor,
+        expression: expression && amount === plan.amount.minor ? expression : plan.amount.expression,
         category: 'Transfer',
         note: transferNote.trim(),
         draftId: transferDraftId.current,
+        transferFee:plan.effectiveFeeWalletId?{walletId:plan.effectiveFeeWalletId,amountMinor:plan.fee.minor,expression:plan.fee.expression}:undefined,
       });
       if (tx) {
         onTransferComplete?.(tx, dest.name);
@@ -219,7 +267,11 @@ export function HomeSheet({
     apply({ ...draft, occurredAt: manual ? (instant ?? undefined) : undefined });
   }
 
-  const dismiss = () => (section === initial ? animateClose() : set(initial));
+  const dismiss = () => {
+    if (transferLock.current) return;
+    if (debtDirection) { setDebtDirection(null); fail(''); return; }
+    if (section === initial) animateClose(); else set(initial);
+  };
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
 
@@ -338,7 +390,7 @@ export function HomeSheet({
             }}
           >
             <Text accessibilityRole="header" style={{ color: t.textPrimary, fontSize: 21, fontWeight: '700' }}>
-              {section === 'More' ? 'Menu' : section}
+              {debtDirection ? (debtDirection === 'lent' ? 'Quick Lend' : 'Quick Borrow') : section === 'More' ? 'Menu' : section}
             </Text>
             <Pressable
               accessibilityLabel="Close"
@@ -495,7 +547,7 @@ export function HomeSheet({
                           borderRadius: 10,
                         }}
                       >
-                        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>
+                        <Text style={{ color: t.onAccent, fontWeight: '700', fontSize: 13 }}>
                           Go to Wallets
                         </Text>
                       </Pressable>
@@ -518,7 +570,7 @@ export function HomeSheet({
                           >
                             <Text
                               style={{
-                                color: active ? '#FFFFFF' : t.textPrimary,
+                                color: active ? t.onAccent : t.textPrimary,
                                 fontSize: 13.5,
                                 fontWeight: '700',
                               }}
@@ -529,6 +581,98 @@ export function HomeSheet({
                           </Pressable>
                         );
                       })}
+                    </View>
+                  )}
+                </View>
+
+                {/* Optional Charge (SP-TRF-01) */}
+                <View style={{ gap: 6 }}>
+                  <Text style={{ color: t.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    Charge (optional · {sourceWallet?.currencyCode ?? 'BDT'})
+                  </Text>
+                  <TextInput
+                    accessibilityLabel="Transfer charge"
+                    keyboardType="decimal-pad"
+                    style={input}
+                    value={transferFeeText}
+                    onChangeText={setTransferFeeText}
+                    placeholder="0 (leave blank for free transfer)"
+                    placeholderTextColor={t.textMuted}
+                    maxLength={24}
+                  />
+                  {feeMinor > 0 && feeWallet && (
+                    <View
+                      style={{
+                        backgroundColor: t.keyBg,
+                        borderRadius: 12,
+                        padding: 10,
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <Text style={{ color: t.textSecondary, fontSize: 12, fontWeight: '600', flex: 1 }}>
+                          Charge cuts from <Text style={{ color: t.textPrimary, fontWeight: '700' }}>{feeWallet.name}</Text>
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setShowFeeWalletPicker((prev) => !prev)}
+                          style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border }}
+                        >
+                          <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>
+                            {showFeeWalletPicker ? 'Done' : 'Change'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                      {showFeeWalletPicker && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {sameCurrencyWallets.map((w) => {
+                            const active = w.id === feeWallet.id;
+                            return (
+                              <Pressable
+                                key={w.id}
+                                accessibilityRole="button"
+                                onPress={() => {
+                                  setTransferFeeWalletId(w.id);
+                                  setShowFeeWalletPicker(false);
+                                }}
+                                style={{
+                                  paddingHorizontal: 11,
+                                  paddingVertical: 6,
+                                  borderRadius: 999,
+                                  backgroundColor: active ? t.accent : t.surface,
+                                  borderWidth: 1,
+                                  borderColor: active ? t.accent : t.border,
+                                }}
+                              >
+                                <Text style={{ color: active ? t.onAccent : t.textPrimary, fontSize: 12, fontWeight: '700' }}>
+                                  {w.name}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  )}
+                  {transferPreview && (
+                    <View style={{ backgroundColor: t.walletBg, borderRadius: 12, padding: 10, gap: 4 }}>
+                      <Text style={{ color: t.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                        PREVIEW WALLET CHANGES
+                      </Text>
+                      {Object.entries(transferPreview.deltas).map(([wid, delta]) => {
+                        const w = wallets.find((item) => item.id === wid);
+                        if (!w) return null;
+                        const sign = delta >= 0 ? '+' : '−';
+                        return (
+                          <Text key={wid} style={{ color: delta >= 0 ? t.accent : t.expense, fontSize: 12.5, fontWeight: '700' }}>
+                            {w.name}: {sign}
+                            {formatMinor(Math.abs(delta), w.currencyCode, { hideZeroDecimals: true })}
+                          </Text>
+                        );
+                      })}
+                      <Text style={{ color: t.textMuted, fontSize: 11 }}>
+                        Expense reported: {formatMinor(transferPreview.expenseMinor, sourceWallet?.currencyCode ?? 'BDT', { hideZeroDecimals: true })} · Income: 0
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -548,7 +692,19 @@ export function HomeSheet({
                   <Text style={{ color: t.expense, fontSize: 13, fontWeight: '600' }}>{error}</Text>
                 )}
               </View>
-            ) : section === 'Details' ? (
+            ) : section === 'Details' ? debtDirection ? (
+              <View style={{gap:12}}>
+                <Text style={{color:t.textSecondary,fontSize:13}}>
+                  {debtDirection === 'lent' ? 'Lend from' : 'Borrow into'} {sourceWallet?.name} · {formatMinor(amount,sourceWallet?.currencyCode ?? 'BDT')}
+                </Text>
+                <TextInput accessibilityLabel="Person name" placeholder="Person name (required)" placeholderTextColor={t.textMuted}
+                  style={input} value={personName} editable={!debtBusy} onChangeText={setPersonName} maxLength={60} />
+                <Text style={{color:t.textMuted,fontSize:12}}>
+                  {debtDirection === 'lent' ? 'Wallet decreases and receivable increases.' : 'Wallet increases and payable increases.'} Not counted as income or spending.
+                </Text>
+                {!!error && <Text style={{color:t.expense,fontSize:13}}>{error}</Text>}
+              </View>
+            ) : (
               <>
                 <TextInput
                   accessibilityLabel="Note"
@@ -630,7 +786,7 @@ export function HomeSheet({
                         >
                           <Text
                             style={{
-                              color: active ? '#FFFFFF' : t.textSecondary,
+                              color: active ? t.onAccent : t.textSecondary,
                               fontSize: 12.5,
                               fontWeight: '700',
                             }}
@@ -670,11 +826,11 @@ export function HomeSheet({
                               <Ionicons
                                 name={st.icon as keyof typeof Ionicons.glyphMap}
                                 size={13}
-                                color={active ? '#FFFFFF' : st.color}
+                                color={active ? t.onAccent : st.color}
                               />
                               <Text
                                 style={{
-                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  color: active ? t.onAccent : t.textPrimary,
                                   fontSize: 12.5,
                                   fontWeight: '600',
                                 }}
@@ -717,11 +873,11 @@ export function HomeSheet({
                               <Ionicons
                                 name={st.icon as keyof typeof Ionicons.glyphMap}
                                 size={13}
-                                color={active ? '#FFFFFF' : st.color}
+                                color={active ? t.onAccent : st.color}
                               />
                               <Text
                                 style={{
-                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  color: active ? t.onAccent : t.textPrimary,
                                   fontSize: 12.5,
                                   fontWeight: '600',
                                 }}
@@ -734,6 +890,13 @@ export function HomeSheet({
                     </View>
                   </View>
 
+                  {/* Lend/Borrow is an action, never an ordinary category. */}
+                  <Pressable accessibilityRole="button"
+                    onPress={() => chooseDebt(catTab === 'expense' ? 'lent' : 'borrowed')}
+                    style={{backgroundColor:catTab === 'expense' ? '#FFD7A1' : '#A4F2BF',padding:11,borderRadius:10,flexDirection:'row',gap:8,alignItems:'center'}}>
+                    <Ionicons name="people-outline" size={18} color="#101010" />
+                    <Text style={{color:'#101010',fontWeight:'700'}}>{catTab === 'expense' ? 'Lend' : 'Borrow'} · Other</Text>
+                  </Pressable>
                   {/* Optional subcategory chips when main category selected */}
                   {activeMainCat && activeSubList.length > 0 && (
                     <View style={{ gap: 6 }}>
@@ -770,7 +933,7 @@ export function HomeSheet({
                             >
                               <Text
                                 style={{
-                                  color: active ? '#FFFFFF' : t.textPrimary,
+                                  color: active ? t.onAccent : t.textPrimary,
                                   fontSize: 12,
                                   fontWeight: '600',
                                 }}
@@ -806,7 +969,7 @@ export function HomeSheet({
                           justifyContent: 'center',
                         }}
                       >
-                        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Add</Text>
+                        <Text style={{ color: t.onAccent, fontWeight: '700', fontSize: 13 }}>Add</Text>
                       </Pressable>
                     </View>
                   ) : (
@@ -881,7 +1044,7 @@ export function HomeSheet({
                       >
                         <Text
                           style={{
-                            color: active ? '#FFFFFF' : t.textPrimary,
+                            color: active ? t.onAccent : t.textPrimary,
                             fontSize: 13,
                             fontWeight: '600',
                           }}
@@ -921,7 +1084,14 @@ export function HomeSheet({
               </Text>
             </Pressable>
           )}
-          {section === 'Details' && (
+          {section === 'Details' && debtDirection && (
+            <Pressable accessibilityRole="button" disabled={debtBusy || !personName.trim() || amount <= 0}
+              onPress={() => void commitDebt()}
+              style={{backgroundColor:debtDirection==='lent'?'#FFD7A1':'#A4F2BF',paddingVertical:14,borderRadius:14,marginTop:8,alignItems:'center',opacity:debtBusy||!personName.trim()||amount<=0?0.5:1}}>
+              <Text style={{color:'#101010',fontWeight:'700',fontSize:15}}>{debtBusy?'Saving…':(debtDirection==='lent'?'Lend':'Borrow')}</Text>
+            </Pressable>
+          )}
+          {section === 'Details' && !debtDirection && (
             <Pressable
               onPress={save}
               style={{

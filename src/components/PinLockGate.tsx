@@ -175,7 +175,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
       bioPrompting.current = true;
       setError(null);
       const authOptions: LocalAuthentication.LocalAuthenticationOptions = {
-        promptMessage: 'Unlock Spendly',
+        promptMessage: 'Unlock Spendivity',
         promptSubtitle: 'Touch the fingerprint sensor',
         cancelLabel: 'Use PIN',
         fallbackLabel: 'Use PIN',
@@ -407,7 +407,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
           <View style={styles.container}>
             <View style={styles.header}>
               <Ionicons name="lock-closed-outline" size={30} color={theme.accent} />
-              <Text style={[styles.title, { color: theme.textPrimary }]}>Unlock Spendly</Text>
+              <Text style={[styles.title, { color: theme.textPrimary }]}>Unlock Spendivity</Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                 {remainingLockSec > 0
                   ? `Too many attempts. Try again in ${remainingLockSec}s`
@@ -486,7 +486,7 @@ export function PinLockGate({ children }: { children: React.ReactNode }) {
                             opacity: otpBusy ? 0.6 : 1,
                           }}
                         >
-                          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
+                          <Text style={{ color: theme.onAccent, fontWeight: '700', fontSize: 14 }}>
                             {otpBusy ? 'Verifying…' : 'Verify & Reset PIN'}
                           </Text>
                         </Pressable>

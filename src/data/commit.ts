@@ -1,5 +1,6 @@
 import {generateUuidV4} from '@/domain/types';
 import type { Transaction, Wallet } from '@/domain/types';
+import { linkedTransferRows, transferFeeDraftId } from '@/domain/transfer';
 
 export function validateDestination(tx: Transaction, source?: Wallet, target?: Wallet, historical=false) {
   if ((!historical&&(source?.archived||target?.archived))||!source || source.deletedAt || source.userId !== tx.userId ||
@@ -18,6 +19,17 @@ export function verifyRetry(previous: Transaction, intended: Transaction) {
     throw new Error('This entry has already changed. Check History.');
   }
   return previous;
+}
+
+export function verifyTransferRetry(previous:Transaction|undefined,previousFee:Transaction|undefined,intended:Transaction,fee:Transaction|null){
+ if(!previous||Boolean(previousFee)!==Boolean(fee))throw Error('Transfer or linked charge changed. Check History.');
+ const saved=verifyRetry(previous,intended);
+ if(previous.effectiveDate!==intended.effectiveDate)throw Error('Transfer date changed. Check History.');
+ if(previousFee&&fee){
+   verifyRetry(previousFee,fee);
+   if(previousFee.effectiveDate!==fee.effectiveDate)throw Error('Transfer charge date changed. Check History.');
+ }
+ return saved;
 }
 
 export function validateGuestImport(wallets: Wallet[], entries: Transaction[]) {
@@ -70,10 +82,24 @@ export async function mapGuestCopy(
    if(!target)throw new Error('Missing wallet in preview.');
    return target;
  }
+ const pairIds=new Map<string,string>();
+ const byId=new Map(entries.map(entry=>[entry.id,entry]));
+ for(const entry of entries){
+   if(entry.type!=='transfer')continue;
+   const pair=linkedTransferRows(entry,byId.get(transferFeeDraftId(entry.id)));
+   const linked=pair[1];
+   if(!linked)continue;
+   const prior=await receipt('copy_transaction_'+owner+'_'+entry.id);
+   const priorFee=await receipt('copy_transaction_'+owner+'_'+linked.id);
+   // Never rewrite existing copies. When one or both are new, keep the pair ID relationship.
+   const principalId=prior??(priorFee?transferFeeDraftId(priorFee):generateUuidV4());
+   pairIds.set(entry.id,principalId);
+   pairIds.set(linked.id,priorFee??transferFeeDraftId(principalId));
+ }
  for(const entry of entries){
    const key='copy_transaction_'+owner+'_'+entry.id;
    if(await receipt(key))continue;
-   const id=generateUuidV4();
+   const id=pairIds.get(entry.id)??generateUuidV4();
    await save(key,id);
    newEntries.push({...entry,id,userId:owner,syncStatus:'pending',walletId:mapped(entry.walletId),
      transferWalletId:entry.transferWalletId?mapped(entry.transferWalletId):null});

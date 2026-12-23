@@ -2,7 +2,7 @@ import { localDay } from './calendar';
 import { computeWalletBalanceMinor } from './ledger';
 import { generateUuidV4, type Transaction, type Wallet } from './types';
 
-export type SameNameDecision = 'merge' | 'separate';
+export type SameNameDecision = 'merge' | 'separate' | 'skip';
 export type OpeningBalanceChoice = 'keep_cloud' | 'keep_device' | 'keep_both';
 
 export interface WalletBalanceSummary {
@@ -215,8 +215,11 @@ export function analyzeGuestCloudConflict(
 export function defaultGuestMergeDecisions(analysis: GuestCloudAnalysis): GuestMergeDecisions {
   const sameNameMode: Record<string, SameNameDecision> = {};
   const openingChoice: Record<string, OpeningBalanceChoice> = {};
+  for (const wb of analysis.guestSummary.walletBalances) {
+    // Safe default: never auto-merge purely by name unless user picks merge.
+    sameNameMode[wb.id] = 'separate';
+  }
   for (const c of analysis.sameNameConflicts) {
-    // Safe default: never auto-merge purely by name unless user picks merge; if they switch to merge, keep_cloud prevents 5000+5000=10000.
     sameNameMode[c.guestWallet.id] = 'separate';
     openingChoice[c.guestWallet.id] = 'keep_cloud';
   }
@@ -244,13 +247,18 @@ export function buildGuestMergePlan(
 
   const walletMap: Record<string, string> = {};
   const walletsToImport: Wallet[] = [];
+  const skippedGuestWalletIds = new Set<string>();
   const mergedCloudIds = new Set<string>();
   const existingCloudNames = new Set(activeCloudWallets.map((w) => normalizeName(w.name)));
 
   for (const gw of activeGuestWallets) {
     const conflict = conflictByGuestId.get(gw.id);
-    const mode = conflict ? (decisions.sameNameMode[gw.id] ?? 'separate') : 'separate';
-    if (conflict && mode === 'merge') {
+    const chosen = decisions.sameNameMode[gw.id] ?? 'separate';
+    if (chosen === 'skip') {
+      skippedGuestWalletIds.add(gw.id);
+      continue;
+    }
+    if (conflict && chosen === 'merge') {
       walletMap[gw.id] = conflict.cloudWallet.id;
       mergedCloudIds.add(conflict.cloudWallet.id);
     } else {
@@ -295,6 +303,13 @@ export function buildGuestMergePlan(
   for (const gt of activeGuestTxs) {
     if (decisions.skipGuestTxIds.has(gt.id)) continue;
     if (cloudTxIds.has(gt.id)) continue; // Exact same UUID already in cloud -> never duplicate!
+    if (
+      skippedGuestWalletIds.has(gt.walletId) ||
+      (gt.transferWalletId !== null && skippedGuestWalletIds.has(gt.transferWalletId))
+    ) {
+      // Leave transactions attached to a skipped/offline-only wallet untouched on device!
+      continue;
+    }
 
     const conflict = conflictByGuestId.get(gt.walletId);
     const isMerged = Boolean(conflict && (decisions.sameNameMode[gt.walletId] ?? 'separate') === 'merge');

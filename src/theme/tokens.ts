@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { useColorScheme } from 'react-native';
+import {COLOR_PALETTES,LAUNCH_STYLES,DEFAULT_APPEARANCE,type AppearancePreference} from './appearance';
 
 export type ThemePreference = 'system' | 'dark' | 'light';
 
@@ -15,6 +16,13 @@ export interface SpendlyPalette {
   textSecondary: string;
   textMuted: string;
   accent: string;
+  onAccent: string;
+  operatorInk: string;
+  keyRadiusFactor: number;
+  keyBorderWidth: number;
+  keyBorderColor: string;
+  walletRadius: number;
+  appearance: AppearancePreference;
   income: string;
   incomeBg: string;
   expense: string;
@@ -36,6 +44,10 @@ export const DARK_PALETTE: SpendlyPalette = {
   textSecondary: 'rgba(235, 235, 245, 0.65)',
   textMuted: 'rgba(235, 235, 245, 0.45)',
   accent: '#10B981',
+  onAccent:'#101010',
+  operatorInk:'#A4F2BF',
+  keyRadiusFactor:0.5,keyBorderWidth:0,keyBorderColor:'transparent',walletRadius:24,
+  appearance:DEFAULT_APPEARANCE,
   income: '#30D158',
   incomeBg: 'rgba(48, 209, 88, 0.14)',
   expense: '#FF6B6B',
@@ -57,6 +69,10 @@ export const LIGHT_PALETTE: SpendlyPalette = {
   textSecondary: '#475569',
   textMuted: '#596676',
   accent: '#08754B',
+  onAccent:'#FFFFFF',
+  operatorInk:'#08774A',
+  keyRadiusFactor:0.5,keyBorderWidth:0,keyBorderColor:'transparent',walletRadius:24,
+  appearance:DEFAULT_APPEARANCE,
   income: '#059669',
   incomeBg: 'rgba(5, 150, 105, 0.12)',
   expense: '#E11D48',
@@ -66,9 +82,66 @@ export const LIGHT_PALETTE: SpendlyPalette = {
   isDark: false,
 };
 
+function rgb(hex:string){
+  return [1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16));
+}
+export function blendColor(base:string,tint:string,factor:number){
+  const a=rgb(base),b=rgb(tint);
+  return '#'+a.map((v,i)=>Math.round(v*(1-factor)+b[i]!*factor).toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+function luminance(hex:string){
+  const [r,g,b]=rgb(hex).map(v=>{const s=v/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4;});
+  return 0.2126*r!+0.7152*g!+0.0722*b!;
+}
+export function contrastRatio(a:string,b:string){
+  const x=luminance(a),y=luminance(b);
+  return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);
+}
+export function readableInk(bg:string){
+  return contrastRatio(bg,'#FFFFFF')>=4.5?'#FFFFFF':'#000000';
+}
+function accentAgainst(accent:string,bg:string,dark:boolean){
+  for(let i=0;i<=20;i++){
+    const next=blendColor(accent,dark?'#FFFFFF':'#000000',i/20);
+    if(contrastRatio(next,bg)>=4.5)return next;
+  }
+  return dark?'#FFFFFF':'#000000';
+}
+export function deriveSpendlyTheme(dark:boolean,appearance:AppearancePreference):SpendlyPalette{
+  const base=dark?DARK_PALETTE:LIGHT_PALETTE;
+  if(appearance.paletteId===DEFAULT_APPEARANCE.paletteId&&appearance.styleId===DEFAULT_APPEARANCE.styleId)return base;
+  const palette=COLOR_PALETTES.find(p=>p.id===appearance.paletteId)??COLOR_PALETTES[0];
+  const style=LAUNCH_STYLES.find(s=>s.id===appearance.styleId)??LAUNCH_STYLES[0];
+  const custom=palette.id!==DEFAULT_APPEARANCE.paletteId;
+  const tint=dark?palette.darkAccent:palette.lightAccent;
+  const surface=custom?blendColor(base.surface,tint,dark?0.045:0.025):base.surface;
+  const accent=custom?accentAgainst(tint,surface,dark):base.accent;
+  const keyBase=custom?blendColor(base.keyBg,tint,dark?0.08:0.055):base.keyBg;
+  let keyBg=keyBase,keyOpBg=custom?blendColor(base.surface,tint,dark?0.17:0.14):base.keyOpBg;
+  let keyBorderWidth=0,keyBorderColor='transparent',walletRadius=24;
+  switch(style.id){
+    case 'liquid_glass':
+      keyBg=blendColor(surface,tint,dark?0.12:0.075);
+      keyBorderWidth=1;keyBorderColor=blendColor(surface,tint,0.33);walletRadius=28;break;
+    case 'material_expressive':
+      keyBorderWidth=1;keyBorderColor=blendColor(keyBase,tint,0.18);walletRadius=20;break;
+    case 'precision_minimal':
+      keyBg=surface;keyBorderWidth=1;keyBorderColor=blendColor(surface,tint,0.28);walletRadius=14;break;
+    case 'bento':
+      keyBg=blendColor(keyBase,tint,0.075);keyBorderWidth=1;keyBorderColor=blendColor(keyBase,tint,0.22);walletRadius=16;break;
+  }
+  return {...base,appearance,accent,onAccent:readableInk(accent),surface,
+    surfaceElevated:custom?blendColor(base.surfaceElevated,tint,dark?0.055:0.035):base.surfaceElevated,
+    walletBg:custom?(dark?palette.walletDark:palette.walletLight):base.walletBg,
+    keyBg,keyOpBg,operatorInk:custom?accentAgainst(accent,keyOpBg,dark):base.operatorInk,
+    keyRadiusFactor:style.keyRadiusFactor,keyBorderWidth,keyBorderColor,walletRadius};
+}
+
 interface ThemePreferenceContextValue {
   preference: ThemePreference;
   setPreference: (pref: ThemePreference) => void;
+  appearance?: AppearancePreference;
+  setAppearance?: (value:AppearancePreference)=>Promise<void>;
 }
 
 export const ThemePreferenceContext = createContext<ThemePreferenceContextValue>({
@@ -82,9 +155,7 @@ export function useThemePreference(): ThemePreferenceContextValue {
 
 export function useSpendlyTheme(): SpendlyPalette {
   const systemScheme = useColorScheme();
-  const { preference } = useContext(ThemePreferenceContext);
-
-  if (preference === 'light') return LIGHT_PALETTE;
-  if (preference === 'dark') return DARK_PALETTE;
-  return systemScheme === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
+  const { preference,appearance=DEFAULT_APPEARANCE } = useContext(ThemePreferenceContext);
+  const dark=preference==='dark'||(preference==='system'&&systemScheme!=='light');
+  return React.useMemo(()=>deriveSpendlyTheme(dark,appearance),[dark,appearance]);
 }

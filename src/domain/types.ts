@@ -105,6 +105,7 @@ export const INCOME_CATEGORIES = [
   'Scholarship',
   'Investment Returns',
   'Sale',
+  'Refund',
   'Other Income',
   'Opening Balance',
 ] as const;

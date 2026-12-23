@@ -6,6 +6,7 @@ import {
   outstanding,
   PlanningSchema,
   settle,
+  makeTemplate, templateDraft,
   type Debt,
   type Rule,
 } from './planning';
@@ -68,6 +69,22 @@ describe('local planning', () => {
     expect(PlanningSchema.safeParse([{ ...template, expression: '500+' }]).success).toBe(false);
     expect(PlanningSchema.safeParse([{ ...template, expression: '500' }]).success).toBe(false);
     expect(PlanningSchema.safeParse([template, template]).success).toBe(false);
+  });
+  it('preserves legacy fixed drafts and leaves variable drafts blank with wallet/category/type',()=>{
+    const legacy={...common,kind:'template' as const,expression:'2*500'};
+    expect(PlanningSchema.parse([legacy])).toEqual([legacy]);
+    expect(templateDraft(legacy,'wallet')).toMatchObject({expression:'2*500',walletId:'wallet',category:''});
+    const input={id:common.id,name:'Rickshaw',fixed:false,expression:'300',category:'Transport',direction:'expense' as const};
+    const variable=makeTemplate(input);
+    expect(variable).toMatchObject({amount:0,expression:'',amountMode:'variable'});
+    expect(templateDraft(variable,'cash')).toEqual({expression:'',walletId:'cash',category:'Transport',direction:'expense'});
+    const fixed=makeTemplate({...input,fixed:true,expression:'20+30',direction:'income',category:'Salary'});
+    expect(templateDraft(fixed,'bank')).toEqual({expression:'20+30',walletId:'bank',category:'Salary',direction:'income'});
+    expect(fixed.amount).toBe(5000);
+    expect(()=>makeTemplate({...input,category:''})).toThrow();
+    expect(()=>makeTemplate({...input,category:'Principal · Lend'})).toThrow();
+    expect(()=>makeTemplate({...input,fixed:true,expression:''})).toThrow();
+    expect(PlanningSchema.safeParse([{...variable,amount:30000,expression:'300'}]).success).toBe(false);
   });
   it('requires due dates, honors pause, and preserves the original date during catch-up', () => {
     const now = new Date(2027, 2, 31, 8);
