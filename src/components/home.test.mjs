@@ -69,7 +69,7 @@ it('renders the selected palette and distinct keypad geometry through the existi
  expect(html).toContain(rgba(alternate.keyBg));
  expect(html).toContain(rgba(alternate.walletBg));
  expect(html).toContain('border-top-left-radius:18px');
- expect(html).toContain('border-top-left-radius:12.24px');
+ expect(html).toContain('border-top-left-radius:10.559999999999999px');
  expect(html).toContain('data-testid="key-7"');
 });
 

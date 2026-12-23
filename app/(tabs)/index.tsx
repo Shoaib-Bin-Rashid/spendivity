@@ -555,7 +555,8 @@ function Calculator() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Edit last transaction"
-            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth:48, minHeight: 28, justifyContent: 'center', alignItems:'center' }}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth: 48, minHeight: 28, justifyContent: 'center', alignItems: 'center' }}
             onPress={() => router.navigate({ pathname: '/history', params: { editId: receipt.id } })}
           >
             <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Edit</Text>
@@ -563,7 +564,8 @@ function Calculator() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Undo last transaction"
-            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth:48, minHeight: 28, justifyContent: 'center', alignItems:'center' }}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            style={{ paddingHorizontal: 10, paddingVertical: 4, minWidth: 48, minHeight: 28, justifyContent: 'center', alignItems: 'center' }}
             onPress={() => void undo()}
           >
             <Text style={{ color, fontWeight: '700', fontSize: 12.5 }}>Undo</Text>
@@ -604,14 +606,14 @@ function Calculator() {
         { bg: 'rgba(59, 130, 246, 0.13)', border: 'rgba(59, 130, 246, 0.22)', text: '#60A5FA', activeBg: '#2563EB' },
         { bg: 'rgba(236, 72, 153, 0.13)', border: 'rgba(236, 72, 153, 0.22)', text: '#F472B6', activeBg: '#DB2777' },
         { bg: 'rgba(139, 92, 246, 0.13)', border: 'rgba(139, 92, 246, 0.22)', text: '#A78BFA', activeBg: '#7C3AED' },
-        { bg: 'rgba(16, 185, 129, 0.13)', border: 'rgba(16, 185, 129, 0.22)', text: '#34D399', activeBg: '#059669' },
+        { bg: t.keyOpBg, border: t.keyBorderColor === 'transparent' ? t.border : t.keyBorderColor, text: t.operatorInk, activeBg: t.accent },
       ]
     : [
         { bg: '#FFF5E8', border: '#FDE5C6', text: '#B45309', activeBg: '#D97706' },
         { bg: '#EDF5FF', border: '#D4E6FF', text: '#1D4ED8', activeBg: '#2563EB' },
         { bg: '#FDF0F6', border: '#FAD8E9', text: '#BE185D', activeBg: '#DB2777' },
         { bg: '#F3F0FF', border: '#E2DAFF', text: '#6D28D9', activeBg: '#7C3AED' },
-        { bg: '#EBF8F3', border: '#CDEEE1', text: '#047857', activeBg: '#059669' },
+        { bg: t.keyOpBg, border: t.keyBorderColor === 'transparent' ? t.border : t.keyBorderColor, text: t.operatorInk, activeBg: t.accent },
       ];
 
   const preview = result.ok && result.hasOperator && !limited;

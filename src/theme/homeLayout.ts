@@ -7,7 +7,7 @@ export function homeLayout(width:number,height:number,multiple:boolean,extraRese
   const gap=wide?(height<370?4:8):(compact?4:7);
   const reserved=wide
     ? 24+4*gap
-    : (compact?70:82)+5*gap+(multiple?(compact?278:314):(compact?260:296))+extraReserved;
+    : (compact?70:82)+5*gap+(multiple?(compact?318:314):(compact?300:296))+extraReserved;
   const size=Math.max(44,Math.floor(Math.min(72,(pad-24)/4,(height-reserved)/5)));
   return {body,pad,wide,gap,size};
 }

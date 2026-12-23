@@ -279,15 +279,16 @@ export function buildGuestMergePlan(
     if (openChoice === 'keep_device' && conflict.hasBothOpenings) {
       const delta = conflict.guestOpeningMinor - conflict.cloudOpeningMinor;
       if (delta !== 0) {
+        const adjHex = Math.abs(delta).toString(16).padStart(12, '0').slice(-12);
         transactionsToImport.push({
-          id: generateUuidV4(),
+          id: `${gwId.slice(0, 8)}-0000-4000-8000-${adjHex}`,
           userId: null,
           walletId: gwId,
           transferWalletId: null,
           type: delta > 0 ? 'income' : 'expense',
           amountMinor: Math.abs(delta),
           expression: null,
-          category: 'Balance adjustment',
+          category: delta > 0 ? 'Balance adjustment · Increase' : 'Balance adjustment · Decrease',
           note: 'Device opening balance adjustment',
           occurredAt: nowIso,
           effectiveDate: localDay({ occurredAt: nowIso }),
@@ -321,10 +322,10 @@ export function buildGuestMergePlan(
         continue;
       }
       if (openChoice === 'keep_both') {
-        // Rename category so we never violate single Opening Balance per wallet invariant
+        // Rename category using reserved adjustment category so reports never count it as ordinary income/expense
         transactionsToImport.push({
           ...gt,
-          category: 'Balance adjustment',
+          category: gt.type === 'income' ? 'Balance adjustment · Increase' : 'Balance adjustment · Decrease',
           note: gt.note || 'Device opening balance',
         });
         continue;

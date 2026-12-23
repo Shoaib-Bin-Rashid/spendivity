@@ -383,7 +383,7 @@ export default function HistoryScreen() {
                 : (wallet?.name ?? 'Wallet')}
             </Text>
             {loggedTime ? <Text style={[styles.exprTag,{color:timeInk}]}>{loggedTime}</Text> : null}
-            {item.expression && /[+\-−×÷*/]/.test(item.expression) ? (
+            {!mask && item.expression && /[+\-−×÷*/]/.test(item.expression) ? (
               <Text style={[styles.exprTag, { color: theme.textMuted }]}>
                 Calc: {item.expression}
               </Text>
